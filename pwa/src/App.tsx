@@ -61,8 +61,9 @@ export default function App() {
           <Route path="/" element={<Navigate to="/workout" replace />} />
           <Route path="/workout" element={<WorkoutView />} />
           <Route path="/upcoming" element={<UpcomingWorkoutsView />} />
-          <Route path="/history" element={<HistoryView />} />
-          <Route path="/history/:sessionId" element={<WorkoutDetailView />} />
+          <Route path="/history" element={<HistoryView />}>
+            <Route path=":sessionId" element={<WorkoutDetailView />} />
+          </Route>
           <Route path="/prs" element={<PRsView />} />
           <Route path="/prs/chart/:liftId" element={<E1RMChartView />} />
           <Route path="/settings" element={<SettingsView />} />
