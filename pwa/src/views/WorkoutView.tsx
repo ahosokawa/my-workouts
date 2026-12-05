@@ -1,3 +1,4 @@
+import { accessoryInstructions } from '../logic/accessories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useStore } from '../store'
 import { liftDisplayName, MainLift as ML, AccessoryWeightType, DeloadType as DT, ProgramType, ProgressionType, liftProgressionAmount, toDisplayWeight, toStorageLbs, displayRound, trainingMaxField } from '../types'
@@ -939,6 +940,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
           ex.repRangeMin !== undefined && ex.repRangeMax !== undefined
             ? `${ex.repRangeMin}-${ex.repRangeMax}`
             : String(ex.reps)
+        const instructions = accessoryInstructions(ex)
         const suggestion = accessorySuggestion(ex)
         return (
           <CollapsibleSection
@@ -949,8 +951,8 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
             badge={completionBadge(allAccDone, ex.sets)}
             trailing={<span className="text-xs text-[#8e8e93]">{ex.sets}x{repsLabel}</span>}
           >
-            {ex.notes && (
-              <div className="text-xs text-[#8e8e93] -mt-1 mb-2">{ex.notes}</div>
+            {instructions && (
+              <div className="text-xs text-[#8e8e93] -mt-1 mb-2">{instructions}</div>
             )}
             {ex.weightType === AccessoryWeightType.Bodyweight && bwDisplay == null && (
               <div className="text-xs text-[#8e8e93] -mt-1 mb-2">

@@ -260,3 +260,10 @@ export const UPPER_LOWER_ACCESSORIES: Record<MainLift, AccessoryExercise[]> = {
   [MainLift.Deadlift]: UPPER_LOWER_DEADLIFT_DAY,
   [MainLift.ShoulderPress]: UPPER_LOWER_OHP_DAY,
 }
+
+// Include the cue at display time so saved routines keep their existing notes.
+export function accessoryInstructions(ex: AccessoryExercise) {
+  if (ex.name !== 'Single-Leg DB RDL') return ex.notes
+  const cue = 'Hold the dumbbell opposite your planted leg. Left foot down, right hand. Right foot down, left hand.'
+  return ex.notes ? `${cue} ${ex.notes}` : cue
+}

@@ -1,3 +1,4 @@
+import { accessoryInstructions } from '../logic/accessories'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store'
@@ -237,6 +238,7 @@ function AccessoryRow({
     if (last && last.weightLbs > 0) return Math.max(last.weightLbs, bw)
     return bw
   })()
+  const instructions = accessoryInstructions(ex)
   const weightLabel =
     ex.weightType === AccessoryWeightType.NoWeight
       ? null
@@ -252,7 +254,7 @@ function AccessoryRow({
           {weightLabel ? `${weightLabel} · ` : ''}{ex.sets} × {repsLabel}
         </span>
       </div>
-      {ex.notes && <div className="text-xs text-[#8e8e93] mt-0.5">{ex.notes}</div>}
+      {instructions && <div className="text-xs text-[#8e8e93] mt-0.5">{instructions}</div>}
     </div>
   )
 }
