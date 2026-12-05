@@ -133,8 +133,8 @@ test.describe('Reorder the week', () => {
   })
 
   test('finishing a reordered workout marks it done and auto-advances within the week', async ({ page }) => {
-    await loadFixture(page, 'mid-cycle-bbb.json')
-    await page.goto('/')
+    test.slow()
+    await loadFixtureOnce(page, 'mid-cycle-bbb.json', '/')
 
     // Start the week with Bench instead of Squat.
     await page.getByRole('button', { name: 'BP', exact: true }).click()

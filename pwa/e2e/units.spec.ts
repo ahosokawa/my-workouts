@@ -165,8 +165,12 @@ test.describe('History detail shows converted weights', () => {
     // Session c2s09 (Feb 17) has AMRAP weight 277.5 lbs
     await page.getByText('Week 3: Squat').first().click()
 
-    // 277.5 lbs → displayRound(277.5, 'kg') = Math.round(125.9) = 126
-    await expect(page.getByText(/126 kg/)).toBeVisible()
+    // History keeps fractional weights visible for corrections.
+    const row = page.getByText(/125\.872 kg/).locator('..')
+    await row.getByRole('button', { name: 'Edit' }).click()
+    await page.getByLabel('Weight (kg)').fill('126.25')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText(/126\.25 kg/)).toBeVisible()
     await expect(page.getByText('277.5 lbs')).not.toBeVisible()
   })
 })
