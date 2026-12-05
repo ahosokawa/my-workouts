@@ -1,12 +1,13 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store'
-import { liftDisplayName, liftFromDay, displayRound, isTopSetLog } from '../types'
+import { liftDisplayName, liftFromDay, displayRound } from '../types'
 import { barbellWeight } from '../logic/plates'
 import { programLabel } from '../logic/programs'
 import { useState } from 'react'
 import { toDisplayWeight, toStorageLbs, type SetLog, type Units } from '../types'
 import { getVariantConfig } from '../logic/variants'
 import { sessionWeekLabel } from '../logic/deload'
+import { displayWeight, setLabel, result, target } from '../logic/history'
 import PlateBreakdown from '../components/PlateBreakdown'
 
 export default function WorkoutDetailView() {
@@ -81,9 +82,10 @@ export default function WorkoutDetailView() {
                 </span>
                 <div className="flex-1 min-w-0 text-sm">
                   <div className="text-[#aeaeb2]">{log.exerciseName !== name && log.exerciseName + ' · '}{setLabel(log)}</div>
-                  {displayWeight(log, units)} {units} · {log.actualReps ?? log.targetReps} reps
+                  {result(log, units)}
+                  {target(log) && <div className="text-[#aeaeb2]">{target(log)}</div>}
                   {log.rir != null && ` · RIR ${log.rir === 3 ? '3+' : log.rir}`}
-                  {log.isMainLift && w > barbellWeight(units) && <PlateBreakdown weight={w} units={units} />}
+                  {log.isCompleted && log.isMainLift && w > barbellWeight(units) && <PlateBreakdown weight={w} units={units} />}
                 </div>
                 <button className="min-h-11 px-2 text-[var(--color-accent)]" onClick={() => edit(log)}>Edit</button>
               </div>
@@ -94,16 +96,6 @@ export default function WorkoutDetailView() {
       {editing?.sessionId === session.id && <SetEditor key={editing.id + units} log={editing} units={units} close={() => edit(null)} />}
     </div>
   )
-}
-
-function setLabel(log: SetLog) {
-  if (log.isWarmup) return `Warm-up ${log.setIndex + (log.isMainLift ? 1 : 4)}`
-  if (log.isAMRAP) return isTopSetLog(log) ? 'Top set' : 'AMRAP'
-  return `Set ${log.setIndex + 1}`
-}
-
-function displayWeight(log: SetLog, units: Units) {
-  return Number(toDisplayWeight(log.weight, units).toFixed(3))
 }
 
 function SetEditor({ log, units, close }: { log: SetLog; units: Units; close: () => void }) {

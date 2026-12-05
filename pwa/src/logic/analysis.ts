@@ -76,7 +76,7 @@ function repRange(l: SetLog): string {
 
 /** The set that best represents a session's main-lift performance: the
  *  completed AMRAP/top set if there is one, else the heaviest completed main set. */
-function topMainSet(logs: SetLog[]): SetLog | undefined {
+export function topMainSet(logs: SetLog[]): SetLog | undefined {
   const done = logs.filter((l) => l.isMainLift && l.isCompleted && l.actualReps != null)
   return done.find((l) => l.isAMRAP) ?? [...done].sort((a, b) => b.weight - a.weight)[0]
 }
