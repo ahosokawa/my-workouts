@@ -13,7 +13,7 @@ export function displayWeight(log: SetLog, units: Units) {
   return Number(toDisplayWeight(log.weight, units).toFixed(3))
 }
 
-// Straight sets save the entered count in targetReps. AMRAPs always need a separate result.
+// Legacy straight sets saved the entered count in targetReps. AMRAPs always need a separate result.
 function reps(log: SetLog) {
   return log.actualReps ?? (log.isAMRAP ? null : log.targetReps)
 }
@@ -23,13 +23,22 @@ export function result(log: SetLog, units: Units) {
   return `${displayWeight(log, units)} ${units} · ${reps(log) ?? 'Unknown'} reps`
 }
 
-export function target(log: SetLog) {
+export function target(log: SetLog, units: Units = 'lbs') {
+  if (log.plannedWeight !== undefined) {
+    const range = log.repRangeMin != null && log.repRangeMax != null
+      ? `${log.repRangeMin}–${log.repRangeMax}` : ''
+    if (log.isCompleted && !log.isAMRAP && log.actualReps === log.targetReps &&
+        (log.plannedWeight == null || log.weight === log.plannedWeight)) return
+    const load = log.plannedWeight == null ? '' : `${displayWeight({...log, weight: log.plannedWeight}, units)} ${units} × `
+    const goal = log.isAMRAP ? range || `${log.targetReps}+` : `${log.targetReps}${range ? ` (${range})` : ''}`
+    return `Planned ${load}${goal} reps`
+  }
   if (!log.isCompleted) return
   const count = reps(log)
   if (log.repRangeMin != null && log.repRangeMax != null) {
     if (count == null || count < log.repRangeMin || count > log.repRangeMax)
       return `Target ${log.repRangeMin}–${log.repRangeMax} reps`
-  } else if (count !== log.targetReps) {
+  } else if (log.isAMRAP && count !== log.targetReps) {
     return `Target ${log.targetReps}${log.isAMRAP && !isTopSetLog(log) ? '+' : ''} reps`
   }
 }

@@ -33,7 +33,7 @@ test('additive selection, manual weight, RIR, warmups, partial save and history 
   await page.getByLabel('Bench Press set 1 RIR', {exact:true}).selectOption('2')
   await page.getByRole('button',{name:'Mark complete',exact:true}).nth(3).click()
   const warmups = page.getByRole('group',{name:'Bench Press warmups'})
-  await warmups.getByText('67.5 lbs',{exact:true}).click()
+  await warmups.getByText('60 lbs',{exact:true}).click()
   await page.getByLabel('Bench Press warm-up 1 weight').fill('65')
   await page.getByLabel('Bench Press warm-up 1 weight').blur()
   await warmups.getByRole('button',{name:'Mark complete',exact:true}).first().click()
@@ -104,9 +104,8 @@ test('complete working sets at the top of the range prefill the next load', asyn
   const current = await state(page)
   for (const ex of current.activeWorkout.prescription) {
     const section = page.locator('div.rounded-xl.overflow-hidden').filter({has:page.getByRole('heading',{name:ex.name,exact:true})})
-    const weightInput = section.locator('input[placeholder="lbs"]').first()
-    if (await weightInput.count()) await weightInput.fill(ex.name === 'Bench Press' ? '135' : '20')
-    await section.locator('input[placeholder="reps"]').first().fill(String(ex.repRangeMax))
+    for (const input of await section.locator('input[placeholder="lbs"]').all()) await input.fill(ex.name === "Bench Press" ? "135" : "20")
+    for (const input of await section.locator('input[placeholder="reps"]').all()) await input.fill(String(ex.repRangeMax))
     for (const select of await section.getByRole('combobox').all()) await select.selectOption('2')
     for (let i=0;i<ex.sets;i++) await section.getByRole('button',{name:'Mark complete',exact:true}).nth(ex.warmup ? 3 : 0).click()
   }

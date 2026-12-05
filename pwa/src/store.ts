@@ -411,7 +411,7 @@ export const useStore = create<AppState>()(
         if (!session || !setLogs.includes(original) || !Number.isFinite(weight) ||
             weight < 0 || weight > 10000 || !Number.isSafeInteger(reps) || reps < 1 || reps > 10000) return false
 
-        const updated = { ...original, weight, actualReps: reps, isCompleted: completed,
+        const updated = { ...original, weight, actualReps: completed ? reps : null, isCompleted: completed,
           completedAt: completed ? original.completedAt ?? session.date : null }
         const logs = setLogs.map(l => l === original ? updated : l)
         const working = logs.filter(l => l.sessionId === session.id && !l.isWarmup)

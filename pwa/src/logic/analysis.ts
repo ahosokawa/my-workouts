@@ -191,18 +191,19 @@ export function buildAnalysisFiles(
         l.exerciseName,
         l.isMainLift ? 'yes' : 'no',
         l.isWarmup ? l.setIndex + 4 : l.setIndex + 1,
-        l.weight,
-        l.targetReps,
-        l.actualReps,
+        l.isCompleted ? l.weight : undefined,
+        l.plannedWeight !== undefined || l.isAMRAP ? l.targetReps : undefined,
+        l.isCompleted ? l.actualReps ?? (l.isAMRAP ? null : l.targetReps) : undefined,
         setType(l),
         l.rir,
         repRange(l),
         l.isCompleted ? 'yes' : 'no',
+        l.plannedWeight,
       ])
     }
   }
   const setLog = csv(
-    ['date', 'session', 'exercise', 'main_lift', 'set', 'weight_lb', 'target_reps', 'actual_reps', 'set_type', 'rir', 'rep_range', 'completed'],
+    ['date', 'session', 'exercise', 'main_lift', 'set', 'weight_lb', 'target_reps', 'actual_reps', 'set_type', 'rir', 'rep_range', 'completed', 'planned_weight_lb'],
     setRows,
   )
 

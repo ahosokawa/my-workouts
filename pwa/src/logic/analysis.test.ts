@@ -98,9 +98,9 @@ describe('buildAnalysisFiles', () => {
 
   it('itemizes every set, main lift sets first, with CSV escaping', () => {
     const lines = buildAnalysisFiles(data(), NOW)[SET_LOG_FILENAME].trim().split('\n')
-    expect(lines[0]).toBe('date,session,exercise,main_lift,set,weight_lb,target_reps,actual_reps,set_type,rir,rep_range,completed')
-    expect(lines[2]).toBe('2026-10-05,Squat,Squat,yes,3,240,5,8,amrap,,,yes')
-    expect(lines[4]).toBe('2026-10-05,Squat,"Leg Press, ""machine""",no,2,300,5,,,,,no')
+    expect(lines[0]).toBe('date,session,exercise,main_lift,set,weight_lb,target_reps,actual_reps,set_type,rir,rep_range,completed,planned_weight_lb')
+    expect(lines[2]).toBe('2026-10-05,Squat,Squat,yes,3,240,5,8,amrap,,,yes,')
+    expect(lines[4]).toBe('2026-10-05,Squat,"Leg Press, ""machine""",no,2,,,,,,,no,')
     expect(lines).toHaveLength(6)
   })
 

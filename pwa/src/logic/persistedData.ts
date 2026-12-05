@@ -29,6 +29,12 @@ import { upgradeHypertrophyUpperB } from './chestArms'
 
 export interface ActiveWorkout {
   units?: 'lbs' | 'kg'
+  topSetRir?: number | null
+  mainPlan?: import("../types").PrescribedSet[]
+  supplementalPlan?: SupplementalOverride | null
+  variantPlan?: import("../types").ProgramVariant
+  plannedAccWeights?: Record<string, string>
+  plannedAccReps?: Record<string, string>
   prescription?: AccessoryExercise[]
   programType?: ProgramType
   cycleNumber?: number

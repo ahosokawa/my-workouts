@@ -84,7 +84,7 @@ export function workingSetGuidance(ex: AccessoryExercise, day: number,
   const { session, sets } = lastMatchingSession(ex, day, sessions, logs)
   const weight = sets.find(l => l.isCompleted)?.weight ?? sets[0]?.weight ?? 0
   const eligible = !!session?.workingSetsCompleted && sets.length === ex.sets &&
-    sets.every((l, i) => l.setIndex === i && l.isCompleted && l.weight === weight &&
+    sets.every((l, i) => l.setIndex === i && l.isCompleted && l.weight === weight && l.weight >= (l.plannedWeight ?? 0) &&
       l.weightType === ex.weightType && l.actualReps != null && Number.isInteger(l.actualReps) &&
       l.actualReps >= (ex.repRangeMax ?? ex.reps) && l.rir != null && l.rir >= 1)
   const increment = ex.incrementLbs != null && Number.isFinite(ex.incrementLbs) && ex.incrementLbs > 0 ? ex.incrementLbs : 5

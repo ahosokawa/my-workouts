@@ -235,3 +235,12 @@ describe('suggestedTMs', () => {
     expect(tms[MainLift.ShoulderPress]).toBeCloseTo(121.5 + 2.5 * 2.20462, 1)
   })
 })
+
+it('checks the prescribed AMRAP load without changing legacy week minimums', () => {
+  const { sessions, setLogs } = buildFullCycle(1, {1:5,2:3,3:1})
+  const top = setLogs.find(l => l.isAMRAP)!
+  top.plannedWeight = 205
+  expect(evaluateCycle(sessions,setLogs,1).isSuccessful).toBe(false)
+  top.weight = 205
+  expect(evaluateCycle(sessions,setLogs,1).isSuccessful).toBe(true)
+})

@@ -60,9 +60,9 @@ export function recentMainLiftTopSets(setLogs: SetLog[], lift: MainLift, n: numb
 export function lastAccessorySession(
   setLogs: SetLog[],
   exerciseName: string,
-): { weightLbs: number; repsPerSet: number[] } | null {
+): { weightLbs: number; repsPerSet: number[]; holdLoad?: boolean } | null {
   const matching = setLogs.filter(
-    (l) => l.exerciseName === exerciseName && !l.isMainLift && l.isCompleted,
+    (l) => l.exerciseName === exerciseName && !l.isMainLift && !l.isWarmup && l.isCompleted,
   )
   if (matching.length === 0) return null
 
@@ -87,7 +87,11 @@ export function lastAccessorySession(
   // Weight should be uniform within a session; pick the modal/first non-zero.
   const weightLbs = sessionLogs.find((l) => l.weight > 0)?.weight ?? 0
   const repsPerSet = sessionLogs.map((l) => l.actualReps ?? l.targetReps ?? 0)
-  return { weightLbs, repsPerSet }
+  const holdLoad = setLogs.some(l => l.sessionId === bestSessionId && l.exerciseName === exerciseName &&
+    !l.isMainLift && !l.isWarmup && l.plannedWeight !== undefined &&
+    (!l.isCompleted || l.weight !== weightLbs || l.weight < (l.plannedWeight ?? 0) ||
+      (l.actualReps ?? 0) < (l.repRangeMax ?? 0)))
+  return { weightLbs, repsPerSet, ...(holdLoad ? { holdLoad } : {}) }
 }
 
 // ============================================================
@@ -180,7 +184,7 @@ export function nextTopSetRpe(input: {
 // ============================================================
 
 export function nextDoubleProgression(input: {
-  lastSession?: { weightLbs: number; repsPerSet: number[] } | null
+  lastSession?: { weightLbs: number; repsPerSet: number[]; holdLoad?: boolean } | null
   repRangeMin: number
   repRangeMax: number
   incrementLbs: number
@@ -199,7 +203,7 @@ export function nextDoubleProgression(input: {
   }
 
   const { weightLbs, repsPerSet } = lastSession
-  const allAtMax = repsPerSet.every((r) => r >= repRangeMax)
+  const allAtMax = !lastSession.holdLoad && repsPerSet.every((r) => r >= repRangeMax)
   const anyBelowMin = repsPerSet.some((r) => r < repRangeMin)
 
   if (allAtMax) {
@@ -245,7 +249,7 @@ export function nextDoubleProgression(input: {
 // ============================================================
 
 export function nextRepsThenLoad(input: {
-  lastSession?: { weightLbs: number; repsPerSet: number[] } | null
+  lastSession?: { weightLbs: number; repsPerSet: number[]; holdLoad?: boolean } | null
   /** Bodyweight in lbs — used to detect whether `weightLbs` represents BW only (no added load)
    *  or BW + added load. Pass 0 if unknown; algorithm treats any weight ≤ bodyWeight + slack
    *  as "no added load yet". */
@@ -266,7 +270,7 @@ export function nextRepsThenLoad(input: {
   }
 
   const { weightLbs, repsPerSet } = lastSession
-  const allAtMax = repsPerSet.every((r) => r >= repRangeMax)
+  const allAtMax = !lastSession.holdLoad && repsPerSet.every((r) => r >= repRangeMax)
   const hasAddedLoad = bodyWeightLbs > 0 ? weightLbs > bodyWeightLbs + 1 : weightLbs > 0
 
   if (allAtMax) {

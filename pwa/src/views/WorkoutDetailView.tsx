@@ -83,8 +83,8 @@ export default function WorkoutDetailView() {
                 <div className="flex-1 min-w-0 text-sm">
                   <div className="text-[#aeaeb2]">{log.exerciseName !== name && log.exerciseName + ' · '}{setLabel(log)}</div>
                   {result(log, units)}
-                  {target(log) && <div className="text-[#aeaeb2]">{target(log)}</div>}
-                  {log.rir != null && ` · RIR ${log.rir === 3 ? '3+' : log.rir}`}
+                  {log.isCompleted && log.rir != null && ` · RIR ${log.rir === 3 ? '3+' : log.rir}`}
+                  {target(log, units) && <div className="text-[#aeaeb2]">{target(log, units)}</div>}
                   {log.isCompleted && log.isMainLift && w > barbellWeight(units) && <PlateBreakdown weight={w} units={units} />}
                 </div>
                 <button className="min-h-11 px-2 text-[var(--color-accent)]" onClick={() => edit(log)}>Edit</button>
@@ -101,7 +101,7 @@ export default function WorkoutDetailView() {
 function SetEditor({ log, units, close }: { log: SetLog; units: Units; close: () => void }) {
   const initial = displayWeight(log, units)
   const [weight, setWeight] = useState(String(initial))
-  const [reps, setReps] = useState(String(log.actualReps ?? log.targetReps))
+  const [reps, setReps] = useState(String(log.actualReps ?? (log.isAMRAP ? '' : log.targetReps)))
   const [completed, setCompleted] = useState(log.isCompleted)
   const [error, setError] = useState(false)
   const field = 'block w-full rounded-lg bg-[#1c1c1e] p-3 text-base'

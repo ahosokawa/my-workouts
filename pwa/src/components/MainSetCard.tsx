@@ -5,6 +5,7 @@ import { barbellWeight } from '../logic/plates'
 import PlateBreakdown from './PlateBreakdown'
 
 interface MainSetCardProps {
+  plannedDisplayWeight?: number
   inputLabel?: string
   set: PrescribedSet
   isActive: boolean
@@ -26,7 +27,7 @@ interface MainSetCardProps {
 }
 
 export default function MainSetCard({
-  inputLabel, set, isActive, isCompleted, amrapReps, setAmrapReps, bestE1RM, minRepsToBeat,
+  plannedDisplayWeight, inputLabel, set, isActive, isCompleted, amrapReps, setAmrapReps, bestE1RM, minRepsToBeat,
   overrideWeight, overrideReps, onWeightChange, onRepsChange, onToggle, units = 'lbs',
   showPlates = true, showPercentage = true,
 }: MainSetCardProps) {
@@ -35,7 +36,7 @@ export default function MainSetCard({
   const repsRef = useRef<HTMLInputElement>(null)
 
   // Prescribed weight converted from stored lbs to display units
-  const prescribedDisplayWeight = displayRound(set.weight, units)
+  const prescribedDisplayWeight = plannedDisplayWeight ?? displayRound(set.weight, units)
 
   const displayWeight = (overrideWeight !== undefined && overrideWeight !== '')
     ? Number(overrideWeight) || prescribedDisplayWeight
@@ -94,7 +95,7 @@ export default function MainSetCard({
           {editingField === 'weight' ? (
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
               <input
-                aria-label={inputLabel ? `${inputLabel} weight` : undefined}
+                aria-label={inputLabel ? `${inputLabel} weight` : "Actual weight"}
                 ref={weightRef}
                 type="number"
                 inputMode="decimal"
@@ -121,7 +122,7 @@ export default function MainSetCard({
         {!set.isAMRAP && editingField === 'reps' ? (
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <input
-              aria-label={inputLabel ? `${inputLabel} reps` : undefined}
+              aria-label={inputLabel ? `${inputLabel} reps` : "Set reps"}
               ref={repsRef}
               type="number"
               inputMode="numeric"
@@ -157,6 +158,8 @@ export default function MainSetCard({
         </div>
       )}
 
+      {(isWeightEdited || isRepsEdited || (set.isAMRAP && (isCompleted || (isActive && set.repRangeMin == null)))) &&
+        <p className="ml-10 text-sm text-[#aeaeb2]">Planned {prescribedDisplayWeight} {units} × {set.repRangeMin != null ? `${set.repRangeMin}–${set.repRangeMax}` : `${set.targetReps}${set.isAMRAP ? '+' : ''}`}</p>}
       {/* AMRAP stepper */}
       {set.isAMRAP && isActive && !isCompleted && (
         <div className="mt-3 ml-10 space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -168,7 +171,9 @@ export default function MainSetCard({
             >
               −
             </button>
-            <span className="text-xl font-bold tabular-nums w-8 text-center">{amrapReps}</span>
+            <input aria-label="Actual reps" type="number" inputMode="numeric" placeholder="–"
+              value={amrapReps || ''} onChange={e => setAmrapReps(Number(e.target.value))}
+              className="text-xl font-bold tabular-nums w-14 text-center" />
             <button
               onClick={() => setAmrapReps(amrapReps + 1)}
               className="w-10 h-10 rounded-lg bg-[#38383a] text-center text-lg leading-10"

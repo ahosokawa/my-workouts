@@ -50,7 +50,7 @@ export function performanceStalledLift(
     const recent = recentMainLiftTopSets(setLogs, lift, 3)
     if (recent.length < 3) continue
     const min = repRangeFor(lift).min
-    if (recent.every((l) => (l.actualReps ?? 0) < min)) return lift
+    if (recent.every((l) => (l.actualReps ?? 0) < (l.plannedWeight !== undefined ? l.repRangeMin ?? min : min))) return lift
   }
   return null
 }

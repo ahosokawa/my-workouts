@@ -9,6 +9,7 @@ import { amrapMinimum } from './calculator'
 export interface AmrapDetail {
   week: number
   weight: number
+  plannedWeight?: number | null
   targetReps: number
   actualReps: number
   metMinimum: boolean
@@ -77,10 +78,11 @@ export function evaluateCycle(
         const actual = amrap.actualReps ?? 0
         amrapDetails.push({
           week: session.week,
-          weight: amrap.weight,
+          weight: amrap.weight, plannedWeight: amrap.plannedWeight,
           targetReps: amrap.targetReps,
           actualReps: actual,
-          metMinimum: actual >= minimum,
+          metMinimum: actual >= (amrap.plannedWeight == null ? minimum : amrap.targetReps) &&
+            amrap.weight >= (amrap.plannedWeight ?? 0),
         })
       }
     }
