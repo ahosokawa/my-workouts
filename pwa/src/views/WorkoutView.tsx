@@ -520,15 +520,12 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     }
   }
 
-  function finishWorkoutInner() {
-    const duration = aw.startTime ? Math.floor((Date.now() - aw.startTime) / 1000) : 0
-
+  function plannedLogs() {
     const logEntries: Parameters<typeof saveWorkout>[1] = []
 
-    let curAmrapReps = 0
     for (let i = 0; i < sets.length; i++) {
       const s = sets[i]
-      const completed = completedMain.has(i)
+      const completed = completedMain.has(i) && (!s.isAMRAP || validResult)
       const weight = effectiveMainWeight(i)  // in display units
       const weightLbs = toStorageLbs(weight, units)  // convert to lbs for storage
       const reps = effectiveMainReps(i)
@@ -538,10 +535,11 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       logEntries.push({
         exerciseName,
         isMainLift: true,
+        ...(s.isWarmup ? { isWarmup: true } : {}),
         setIndex: i,
         weight: weightLbs,
         targetReps: reps,
-        actualReps: s.isAMRAP ? aw.amrapReps : null,
+        actualReps: s.isAMRAP && completed ? aw.amrapReps : null,
         isAMRAP: s.isAMRAP,
         isCompleted: completed,
         completedAt: completed ? new Date().toISOString() : null,
@@ -550,9 +548,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         // Persist the prescribed rep-range so history can tell top sets from true AMRAPs.
         ...(s.repRangeMin !== undefined ? { repRangeMin: s.repRangeMin, repRangeMax: s.repRangeMax } : {}),
       })
-      if (s.isAMRAP && completed) {
-        curAmrapReps = aw.amrapReps
-      }
     }
 
     for (const ex of accessories) {
@@ -594,6 +589,13 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         }
       }
     }
+    return logEntries
+  }
+
+  function finishWorkoutInner() {
+    const duration = aw.startTime ? Math.floor((Date.now() - aw.startTime) / 1000) : 0
+    const logEntries = plannedLogs()
+    const curAmrapReps = logEntries.find(l => l.isAMRAP && l.isCompleted)?.actualReps ?? 0
     saveWorkout(
       {
         date: new Date().toISOString(),
@@ -673,7 +675,16 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
 
   // TM retest: live e1RM → suggested TM from the top set's weight × reps.
   const retestIndex = isRetestDay ? sets.findIndex((s) => s.isAMRAP) : -1
-  const retestDone = retestIndex >= 0 && completedMain.has(retestIndex)
+  const validResult = Number.isSafeInteger(aw.amrapReps) && aw.amrapReps > 0
+  const planned = showFinishAlert ? plannedLogs() : []
+  const missing = planned.filter(l => !l.isCompleted)
+  const done = planned.length - missing.length
+  const unfinished = new Map<string, number>()
+  for (const log of missing) {
+    const name = log.exerciseName + (log.isWarmup ? ' (warm-up)' : '')
+    unfinished.set(name, (unfinished.get(name) ?? 0) + 1)
+  }
+  const retestDone = validResult && retestIndex >= 0 && completedMain.has(retestIndex)
   const retestWeightLbs = retestIndex >= 0 ? toStorageLbs(effectiveMainWeight(retestIndex), units) : 0
   const retestE1RM = retestIndex >= 0 && aw.amrapReps > 0 ? estimated1RM(retestWeightLbs, aw.amrapReps) : null
   const suggestedTM = retestIndex >= 0 && aw.amrapReps > 0 ? suggestedTMFromRetest(retestWeightLbs, aw.amrapReps, units) : null
@@ -1090,12 +1101,20 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       {/* Finish Alert */}
       {showFinishAlert && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={() => setShowFinishAlert(false)}>
-          <div className="bg-[#2c2c2e] rounded-2xl w-full max-w-xs p-6 text-center" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-label="Finish workout" className="bg-[#2c2c2e] rounded-2xl w-full max-w-sm max-h-[85dvh] overflow-y-auto p-5 text-center" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-semibold text-lg mb-2">Finish {isDeload ? `${deloadLabel} Workout` : 'Workout'}?</h3>
-            <p className="text-base text-[#8e8e93] mb-5">
-              {!isDeload
-                ? 'This will save your workout and move to the next session.'
-                : <>
+            <p>{done} of {planned.length} sets complete</p>
+            {missing.some(l => l.isAMRAP) && <p className="mt-2 font-semibold text-amber-300">
+              Missing {isTopSetProgram || isRetestDay ? 'top set' : 'AMRAP'} result
+            </p>}
+            {missing.length > 0 && <ul className="mt-3 max-h-[25dvh] overflow-y-auto text-left text-sm">
+              {[...unfinished].map(([name, count]) => <li className="py-1" key={name}>{name} · {count} left</li>)}
+            </ul>}
+            <p className="my-4 text-sm text-[#c7c7cc]">
+              {!done ? 'Skipping saves an empty session and advances the schedule. '
+                : missing.length ? 'Finishing early saves this partial workout and advances the schedule. '
+                : 'This will save your workout and move to the next session. '}
+              {isDeload && <>
                     {isRetestDay && retestDone && newTmLbs && newTmLbs > 0 && lift
                       ? `${liftDisplayName(lift)} TM will update to ${displayRound(newTmLbs, units)} ${units}. `
                       : ''}
@@ -1105,9 +1124,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                   </>}
             </p>
             <div className="flex gap-3">
-              <button onClick={() => setShowFinishAlert(false)} className="flex-1 py-3 rounded-lg bg-[#38383a] text-base">Cancel</button>
-              <button onClick={finishWorkout} className="flex-1 py-3 rounded-lg bg-[var(--color-green)] text-base font-semibold text-white">
-                Finish
+              <button onClick={() => setShowFinishAlert(false)} className="flex-1 py-3 rounded-lg bg-[#38383a] text-sm">{missing.length || !done ? "Keep training" : "Cancel"}</button>
+              <button onClick={finishWorkout} className={`flex-1 py-3 rounded-lg font-semibold ${missing.length || !done ? "bg-[#38383a] text-amber-200" : "bg-[var(--color-green)] text-white"}`}>
+                {!done ? "Skip session" : missing.length ? "Finish early" : "Finish"}
               </button>
             </div>
           </div>

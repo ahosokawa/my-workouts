@@ -1,3 +1,6 @@
+import { bestE1RM } from './logic/personalRecords'
+import { calculateWilks } from './logic/wilks'
+import { liftDisplayName } from './types'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createSafeJSONStorage, STORAGE_KEY } from './logic/safeStorage'
@@ -61,6 +64,7 @@ interface AppState {
   switchProgram: (programType: ProgramType) => void
 
   // Workout actions
+  correctSet: (original: SetLog, weight: number, reps: number, completed: boolean) => boolean
   saveWorkout: (session: Omit<WorkoutSession, 'id'>, logs: Omit<SetLog, 'id' | 'sessionId'>[]) => string
   updateActiveWorkout: (partial: Partial<ActiveWorkout>) => void
   clearActiveWorkout: () => void
@@ -399,6 +403,43 @@ export const useStore = create<AppState>()(
           // it can't render against the new program's prescriptions.
           activeWorkout: { ...EMPTY_ACTIVE_WORKOUT },
         })
+      },
+
+      correctSet: (original, weight, reps, completed) => {
+        const { sessions, setLogs, wilksEntries, profile } = get()
+        const session = sessions.find(s => s.id === original.sessionId)
+        if (!session || !setLogs.includes(original) || !Number.isFinite(weight) ||
+            weight < 0 || weight > 10000 || !Number.isSafeInteger(reps) || reps < 1 || reps > 10000) return false
+
+        const updated = { ...original, weight, actualReps: reps, isCompleted: completed,
+          completedAt: completed ? original.completedAt ?? session.date : null }
+        const logs = setLogs.map(l => l === original ? updated : l)
+        const working = logs.filter(l => l.sessionId === session.id && !l.isWarmup)
+        const workingSetsCompleted = session.prescription?.filter(ex => !ex.optional).every(ex => {
+          const rows = working.filter(l => l.exerciseId === ex.id)
+          return rows.length === ex.sets && rows.every(l => l.isCompleted &&
+            (l.actualReps ?? 0) >= (ex.repRangeMin ?? ex.reps))
+        })
+
+        // Historical Wilks snapshots use cumulative bests through each entry's date.
+        const dates = new Map(sessions.map(s => [s.id, s.date]))
+        const lift = ([1, 2, 3] as const).find(l => liftDisplayName(l) === original.exerciseName)
+        const entries = !lift ? wilksEntries : wilksEntries.map(entry => {
+          if (entry.date < session.date) return entry
+          const best = (rows: SetLog[]) => bestE1RM(rows.filter(l =>
+            (dates.get(l.sessionId) ?? l.completedAt ?? '') <= entry.date), lift)?.e1rm ?? 0
+          const value = best(logs)
+          if (best(setLogs) === value) return entry
+          const field = { 1: 'squatE1RM', 2: 'benchE1RM', 3: 'deadliftE1RM' }[lift]
+          const next = { ...entry, [field]: value }
+          const { squatE1RM: sq, benchE1RM: bp, deadliftE1RM: dl } = next
+          return { ...next, total: sq + bp + dl,
+            wilksScore: calculateWilks(entry.bodyWeightLbs, sq, bp, dl, profile?.sex ?? 'male', 'lbs') ?? 0 }
+        })
+        set({ setLogs: logs, wilksEntries: entries,
+          sessions: workingSetsCompleted === undefined ? sessions :
+            sessions.map(s => s === session ? { ...s, workingSetsCompleted } : s) })
+        return true
       },
 
       saveWorkout: (session, logs) => {

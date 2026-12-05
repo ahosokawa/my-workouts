@@ -51,7 +51,7 @@ test('additive selection, manual weight, RIR, warmups, partial save and history 
   expect(box!.y + box!.height).toBeLessThan(844 - 45)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.getByRole('button',{name:'Finish Workout'}).click()
-  await page.getByRole('button',{name:'Finish',exact:true}).click()
+  await page.getByRole('button',{name:'Finish early',exact:true}).click()
   current = await state(page)
   expect(current.sessions.slice(0,-1)).toEqual(before.sessions)
   expect(current.setLogs.slice(0,before.setLogs.length)).toEqual(before.setLogs)
@@ -111,7 +111,7 @@ test('complete working sets at the top of the range prefill the next load', asyn
     for (let i=0;i<ex.sets;i++) await section.getByRole('button',{name:'Mark complete',exact:true}).nth(ex.warmup ? 3 : 0).click()
   }
   await page.getByRole('button',{name:'Finish Workout'}).click()
-  await page.getByRole('button',{name:'Finish',exact:true}).click()
+  await page.getByRole('button',{name:'Finish early',exact:true}).click()
   const saved = await state(page)
   expect(saved.sessions.at(-1).workingSetsCompleted).toBe(true)
   // Simulate the next week's occurrence using isolated fixture storage.
