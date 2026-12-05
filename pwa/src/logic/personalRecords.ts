@@ -13,7 +13,7 @@ export type BestSet = AmrapBest
 /** Reps actually performed: the logged count when present (AMRAPs, Upper/Lower
  *  Hypertrophy working sets), otherwise the prescribed reps of a completed set. */
 export function performedReps(l: SetLog): number {
-  return l.actualReps ?? l.targetReps
+  return l.isCompleted ? l.actualReps ?? l.targetReps : 0
 }
 
 /** True when `l` is a completed, loaded, non-warmup set of `lift`, in any program.

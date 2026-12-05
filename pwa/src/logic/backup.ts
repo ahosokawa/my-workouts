@@ -102,6 +102,10 @@ export function parseBackup(json: string): Partial<PersistedData> {
       throw new Error(`Invalid backup file: ${k} is not a list`)
     }
   }
+  if (Array.isArray(d.setLogs) && d.setLogs.some(log =>
+    log?.plannedWeight != null && (!Number.isFinite(log.plannedWeight) || log.plannedWeight < 0))) {
+    throw new Error('Invalid backup file: invalid planned weight')
+  }
   for (const k of RECORD_KEYS) {
     if (d[k] !== undefined && d[k] !== null && (typeof d[k] !== 'object' || Array.isArray(d[k]))) {
       throw new Error(`Invalid backup file: ${k} is not an object`)

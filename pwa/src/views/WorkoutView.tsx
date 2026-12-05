@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useStore } from '../store'
 import { liftDisplayName, MainLift as ML, AccessoryWeightType, DeloadType as DT, ProgramType, ProgressionType, liftProgressionAmount, toDisplayWeight, toStorageLbs, displayRound, trainingMaxField } from '../types'
 import type { AccessoryExercise, DeloadType, MainLift, UserProfile } from '../types'
-import { prescribedSets, amrapMinimum } from '../logic/calculator'
+import { prescribedSets } from '../logic/calculator'
 import { getVariantConfig } from '../logic/variants'
 import { isOptionalEnabled } from '../logic/persistedData'
 import { hypertrophyMainSets } from '../logic/hypertrophyCalculator'
@@ -58,7 +58,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
   const finishingRef = useRef(false)
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set())
   // Optional RIR self-report for the hypertrophy top set. 0/1/2/3+ or null.
-  const [topSetRir, setTopSetRir] = useState<number | null>(null)
+  const topSetRir = aw.topSetRir ?? null
   // TM-retest day: user override for the suggested new training max (display units).
   const [editedTM, setEditedTM] = useState('')
   const [showEndDeloadAlert, setShowEndDeloadAlert] = useState(false)
@@ -91,16 +91,16 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
   // The accessories list is keyed by the MainLift slot — Day 4 uses MainLift.ShoulderPress as the slot.
   const accessoriesSlot = isChestArms ? (slotForDay(getProgram(programType), activeDay, profile.dayOrder) ?? 4) : (lift ?? 4)
 
-  const units = (isChestArms && aw.isActive ? aw.units : undefined) ?? profile.units ?? 'lbs'
+  const units = (aw.isActive ? aw.units : undefined) ?? profile.units ?? 'lbs'
   // Bodyweight accessories pin their main weight to the profile bodyweight; null when unset.
-  const rawBw = isChestArms && aw.isActive ? aw.bodyWeightLbs : profile.bodyWeightLbs
+  const rawBw = aw.isActive && aw.bodyWeightLbs !== undefined ? aw.bodyWeightLbs : profile.bodyWeightLbs
   const bwLbs = rawBw && rawBw > 0 ? rawBw : null
   const bwDisplay = bwLbs != null ? (isChestArms ? workingWeightDisplay(bwLbs, units) : displayRound(bwLbs, units)) : null
   const liveTm = lift ? useStore.getState().getTrainingMax(lift) : 0
   const tm = aw.isActive ? (aw.tmLbs ?? liveTm) : liveTm
-  const currentVariant = profile.currentVariant ?? 'fsl'
+  const currentVariant = aw.variantPlan ?? profile.currentVariant ?? 'fsl'
   const variantConfig = getVariantConfig(currentVariant)
-  const suppOverride = (!isTopSetProgram && lift) ? (customSupplemental?.[lift] ?? null) : null
+  const suppOverride = aw.supplementalPlan !== undefined ? aw.supplementalPlan : (!isTopSetProgram && lift) ? (customSupplemental?.[lift] ?? null) : null
 
   // Build the main-lift prescription. For hypertrophy with a top-set main, use the stored
   // top-set weight; the algorithm computes warmups off of it. For day 4 (no main), empty.
@@ -112,7 +112,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     : null
   const isRetestDay = deloadPlan?.isRetestDay ?? false
 
-  const sets = (() => {
+  const sets = aw.mainPlan ?? (() => {
     if (deloadPlan) return deloadPlan.mainSets
     if (!lift) return []
     if (isTopSetProgram) {
@@ -121,8 +121,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       const range = topSetRepRange(lift, programType)
       return hypertrophyMainSets(topSetLbs, range.min, range.max)
     }
-    // suppOverride TM stays live: editing customSupplemental requires leaving
-    // the workout tab mid-session, which is out of the snapshot's scope.
     return prescribedSets(tm, activeWeek, currentVariant, suppOverride?.trainingMaxLbs)
   })()
 
@@ -240,10 +238,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         if (s) return String(s.reps)
         if (ex.repRangeMin !== undefined) return String(ex.repRangeMin)
       }
-      const last = setLogs
-        .filter((l) => l.exerciseName === ex.name && !l.isMainLift && l.isCompleted)
-        .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0]
-      return last ? String(last.targetReps) : String(ex.reps)
+      return String(ex.reps)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setLogs, isTopSetProgram, isChestArms],
@@ -263,7 +258,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
    *  suggest for next session? Used to update profile.hypertrophyTopSets on save. */
   function computeNextHypertrophyTopSet(actualReps: number, rir: number | null): { weightLbs: number; message: string } | null {
     if (!isTopSetProgram || !lift || !profile) return null
-    const currentTopLbs = profile.hypertrophyTopSets?.[lift] ?? 0
+    const index = sets.findIndex(s => s.isAMRAP)
+    if (index < 0) return null
+    const currentTopLbs = toStorageLbs(effectiveMainWeight(index), units)
     if (currentTopLbs <= 0) return null
     const range = topSetRepRange(lift, programType)
     const recent = recentMainLiftTopSets(setLogs, lift, 3).map((l) => ({
@@ -274,8 +271,8 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       currentTopSetLbs: currentTopLbs,
       lastActualReps: actualReps,
       lastRir: rir,
-      repRangeMin: range.min,
-      repRangeMax: range.max,
+      repRangeMin: sets[index].repRangeMin ?? range.min,
+      repRangeMax: sets[index].repRangeMax ?? range.max,
       incrementLbs: liftProgressionAmount(lift, 'lbs'),
       recentHistory: recent,
     })
@@ -355,19 +352,14 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       }
     }
     setCollapsedSections(new Set())
-    setTopSetRir(null)
     setEditedTM('')
-    // Default top-set reps: bottom of range for hypertrophy, AMRAP minimum for 5/3/1.
-    // Deload days only have a top set when retesting (starts at its range minimum).
-    const startingReps = isDeload
-      ? (sets.find((s) => s.isAMRAP)?.targetReps ?? 0)
-      : isTopSetProgram && lift
-        ? topSetRepRange(lift, programType).min
-        : amrapMinimum(profile!.currentWeek)
     updateAW({
       isActive: true,
-      ...(isChestArms ? { prescription: structuredClone(accessories), programType, units, cycleNumber: profile.cycleNumber,
-        bodyWeightLbs: profile.bodyWeightLbs, accRir: {}, warmups: [], warmupOverrides: [] } : {}),
+      units, bodyWeightLbs: profile.bodyWeightLbs, prescription: structuredClone(accessories), mainPlan: sets,
+      supplementalPlan: suppOverride, variantPlan: currentVariant,
+      plannedAccWeights: w, plannedAccReps: r,
+      ...(isChestArms ? { programType, cycleNumber: profile.cycleNumber,
+        accRir: {}, warmups: [], warmupOverrides: [] } : {}),
       startTime: Date.now(),
       day: nextDay,
       liftRawValue: lift ?? 0,
@@ -375,7 +367,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       deloadType,
       tmLbs: lift ? useStore.getState().getTrainingMax(lift) : null,
       topSetLbs: isTopSetProgram && lift ? (profile.hypertrophyTopSets?.[lift] ?? null) : null,
-      amrapReps: startingReps,
+      amrapReps: 0, topSetRir: null,
       completedMain: [],
       completedAccessory: [],
       accWeights: w,
@@ -399,6 +391,15 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       if (next.has(index)) {
         next.delete(index)
       } else {
+        const w = aw.mainWeights?.[index]
+        const r = aw.mainReps?.[index]
+        if ((w && !(Number(w) > 0 && Number(w) <= 10000)) ||
+            (r && !(Number.isSafeInteger(Number(r)) && Number(r) > 0)) ||
+            (sets[index].isAMRAP && !validResult)) {
+          setValidationMessage('Enter a valid weight and positive whole reps.')
+          return
+        }
+        setValidationMessage('')
         next.add(index)
         const allMainDone = next.size === sets.length
         const allAccDone = completedAccessory.size === totalAccSets
@@ -411,13 +412,13 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       updateAW({ completedMain: Array.from(next) })
     } else {
       const key = id as string
-      if (isChestArms && !completedAccessory.has(key)) {
+      if (!completedAccessory.has(key)) {
         const reps = Number(aw.accReps[key])
         const ex = accessories.find(e => Array.from({length: e.sets}, (_, i) => `${e.name}-${i}`).includes(key))
         if (!Number.isInteger(reps) || reps <= 0 || !ex) { setValidationMessage('Enter positive whole reps before completing a set.'); return }
         const weight = Number(aw.accWeights[key])
         if (ex.weightType !== AccessoryWeightType.NoWeight && (!Number.isFinite(weight) || weight < 0 ||
-          (weight === 0 && (ex.weightType !== AccessoryWeightType.Bodyweight || bwDisplay == null)))) { setValidationMessage('Enter a valid working weight before completing a set.'); return }
+          (isChestArms && weight === 0 && (ex.weightType !== AccessoryWeightType.Bodyweight || bwDisplay == null)))) { setValidationMessage('Enter a valid working weight before completing a set.'); return }
         setValidationMessage('')
       }
       const next = new Set(completedAccessory)
@@ -449,18 +450,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     const next = { ...aw.accWeights }
     const key = `${exercise.name}-${setIndex}`
     next[key] = value
-    for (let i = 0; i < exercise.sets; i++) {
-      const k = `${exercise.name}-${i}`
-      if (k !== key && !completedAccessory.has(k)) next[k] = value
-    }
-    if (isChestArms && exercise.warmup) {
-      for (let i=0;i<3;i++) {
-        const warmKey = `warmup-${exercise.id}-${i}`
-        if (!(aw.warmups ?? []).includes(`${exercise.id}-${i}`) && !(aw.warmupOverrides ?? []).includes(warmKey)) {
-          next[warmKey] = String(workingWarmupWeight(Number(value) || 0,[0.5,0.7,0.85][i],units))
-        }
-      }
-    }
     updateAW({ accWeights: next })
   }
 
@@ -474,13 +463,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     const key = `${exercise.name}-${setIndex}`
     nextAdded[key] = value
     nextW[key] = total
-    for (let i = 0; i < exercise.sets; i++) {
-      const k = `${exercise.name}-${i}`
-      if (k !== key && !completedAccessory.has(k)) {
-        nextAdded[k] = value
-        nextW[k] = total
-      }
-    }
     updateAW({ accAdded: nextAdded, accWeights: nextW })
   }
 
@@ -500,10 +482,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     const next = { ...aw.accReps }
     const key = `${exercise.name}-${setIndex}`
     next[key] = value
-    for (let i = 0; i < exercise.sets; i++) {
-      const k = `${exercise.name}-${i}`
-      if (k !== key && !completedAccessory.has(k)) next[k] = value
-    }
     updateAW({ accReps: next })
   }
 
@@ -519,6 +497,11 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     } finally {
       finishingRef.current = false
     }
+  }
+
+  function plannedAccessoryWeight(key: string) {
+    const value = aw.plannedAccWeights?.[key]
+    return value ? toStorageLbs(Number(value), units) : null
   }
 
   function plannedLogs() {
@@ -539,8 +522,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         ...(s.isWarmup ? { isWarmup: true } : {}),
         setIndex: i,
         weight: weightLbs,
-        targetReps: reps,
-        actualReps: s.isAMRAP && completed ? aw.amrapReps : null,
+        plannedWeight: toStorageLbs(displayRound(s.weight, units), units),
+        targetReps: s.targetReps,
+        actualReps: completed ? (s.isAMRAP ? aw.amrapReps : reps) : null,
         isAMRAP: s.isAMRAP,
         isCompleted: completed,
         completedAt: completed ? new Date().toISOString() : null,
@@ -561,10 +545,11 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
           isMainLift: false,
           setIndex: i,
           weight: toStorageLbs(accW, units),  // user entered in display units
-          targetReps: Number(aw.accReps[key] || String(ex.reps)) || ex.reps,
-          actualReps: isChestArms && completed ? Number(aw.accReps[key]) : null,
+          plannedWeight: plannedAccessoryWeight(key),
+          targetReps: Number(aw.plannedAccReps?.[key]) || ex.reps,
+          repRangeMin: ex.repRangeMin, repRangeMax: ex.repRangeMax,
+          actualReps: completed ? Number(aw.accReps[key]) : null,
           ...(isChestArms ? { exerciseId: ex.id, weightType: ex.weightType,
-            repRangeMin: ex.repRangeMin, repRangeMax: ex.repRangeMax,
             rir: aw.accRir?.[key] ?? null } : {}),
           isAMRAP: false,
           isCompleted: completed,
@@ -585,7 +570,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
           const completed = markedComplete && valid
           logEntries.push({ exerciseId: ex.id, exerciseName: ex.name, isMainLift: false,
             isWarmup: true, setIndex: i - 3, weight: toStorageLbs(Number.isFinite(weight) && weight >= 0 ? weight : 0, units),
-            targetReps: valid ? reps : [5,3,2][i], actualReps: completed ? reps : null,
+            plannedWeight: plannedAccessoryWeight(key), targetReps: [5,3,2][i], actualReps: completed ? reps : null,
             isAMRAP: false, isCompleted: completed, completedAt: completed ? new Date().toISOString() : null })
         }
       }
@@ -793,9 +778,11 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         </div>
       )}
 
+      {aw.isActive && <p className="text-sm text-[#aeaeb2]">Tap weight or reps to edit this set’s result. Change future plans in Settings.</p>}
+      {validationMessage && <p role="alert" className="sticky top-0 z-10 bg-black text-red-300">{validationMessage}</p>}
       {isChestArms && (
         <div className="bg-[#1c1c1e] rounded-xl p-4 text-sm space-y-2">
-          {validationMessage && <p role="alert" className="text-[var(--color-red)]">{validationMessage}</p>}
+
           {!isDeload && <p>Start at 2–3 RIR; progress toward 1–2. Good form, no failure required. About 60 minutes; rest is advisory.</p>}
           <p>Suggested starting weights are editable; adjust to leave {isDeload ? '3+' : '2–3'} reps in reserve. Dumbbell weights are per dumbbell; unilateral reps are per side. Bodyweight loads are stored as total BW + added weight.</p>
           <p>You may alternate curl and triceps sets to save time; log each separately.</p>
@@ -854,7 +841,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                       return (
                         <button
                           key={r}
-                          onClick={() => setTopSetRir(selected ? null : r)}
+                          onClick={() => updateAW({topSetRir: selected ? null : r})}
                           className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
                             selected ? 'bg-[var(--color-accent)] text-white' : 'bg-[#38383a] text-[#8e8e93]'
                           }`}
@@ -982,14 +969,22 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                 const weight = workingWarmupWeight(Number(aw.accWeights[`${ex.name}-0`] ?? prefillWeight(ex)) || 0, fraction, units)
                 const completed = (aw.warmups ?? []).includes(`${ex.id}-${i}`)
                 return <MainSetCard key={key} inputLabel={`${ex.name} warm-up ${i+1}`}
-                  set={{id:key,setNumber:i+1,percentage:fraction,targetReps:[5,3,2][i],isWarmup:true,isAMRAP:false,isSupplemental:false,weight:toStorageLbs(weight,units)}}
+                  set={{id:key,setNumber:i+1,percentage:fraction,targetReps:[5,3,2][i],isWarmup:true,isAMRAP:false,isSupplemental:false,weight:plannedAccessoryWeight(key) ?? toStorageLbs(weight,units)}}
                   isActive={aw.isActive} isCompleted={completed} units={units}
                   amrapReps={0} setAmrapReps={() => {}} bestE1RM={null} minRepsToBeat={() => null}
+                  plannedDisplayWeight={Number(aw.plannedAccWeights?.[key] ?? weight)}
                   overrideWeight={aw.accWeights[key]} overrideReps={aw.accReps[key]}
                   onWeightChange={value => updateAW({accWeights:{...aw.accWeights,[key]:value},warmupOverrides:[...(aw.warmupOverrides ?? []),key]})}
                   onRepsChange={value => updateAW({accReps:{...aw.accReps,[key]:value}})}
                   onToggle={() => {
                     if (!aw.isActive) return
+                    const reps = Number(aw.accReps[key] ?? [5,3,2][i])
+                    const load = Number(aw.accWeights[key] ?? weight)
+                    if (!completed && (!Number.isSafeInteger(reps) || reps <= 0 || !Number.isFinite(load) || load <= 0)) {
+                      setValidationMessage('Enter a valid weight and positive whole reps.')
+                      return
+                    }
+                    setValidationMessage('')
                     updateAW({warmups:completed ? (aw.warmups ?? []).filter(k => k !== `${ex.id}-${i}`) : [...(aw.warmups ?? []),`${ex.id}-${i}`],
                       accWeights:{...aw.accWeights,[key]:aw.accWeights[key] ?? String(weight)},
                       lastSetTime:Date.now(),showRestTimer:!completed})
@@ -1047,7 +1042,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                           />
                         )
                       ) : (
-                        accWeight > 0 ? <span className="text-base text-[#8e8e93]">{isChestArms ? accWeight : units === 'kg' ? Math.round(accWeight) : Math.round(accWeight * 2) / 2} {units}</span> : null
+                        accWeight > 0 ? <span className="text-base text-[#8e8e93]">{accWeight} {units}</span> : null
                       )
                     )}
 
@@ -1068,6 +1063,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                       </span>
                     )}
                   </div>
+                  {aw.plannedAccReps && (Number(aw.accReps[key]) !== Number(aw.plannedAccReps[key]) ||
+                    (plannedAccessoryWeight(key) != null && Number(aw.plannedAccWeights?.[key]) !== accWeight)) &&
+                    <p className="ml-10 text-sm text-[#aeaeb2]">Planned {aw.plannedAccWeights?.[key] && `${aw.plannedAccWeights[key]} ${units} × `}{aw.plannedAccReps[key]} reps{ex.repRangeMin != null && ` (${ex.repRangeMin}–${ex.repRangeMax})`}</p>}
                   {isChestArms && aw.isActive && (
                     <label className="ml-10 mt-2 flex items-center gap-2 text-xs text-[#8e8e93]">
                       RIR (optional)

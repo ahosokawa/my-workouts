@@ -13,6 +13,7 @@ test.describe('Full workout flow', () => {
     // Complete all "Mark complete" buttons iteratively
     // BBB: 3 warmup + 3 working + 5 supplemental = 11 main + accessory sets
     // Sections auto-collapse when all sets done, so we may need to expand them
+    await page.getByLabel("Actual reps").fill("5")
     while (true) {
       // Expand any collapsed sections
       const collapsed = page.locator('button[aria-expanded="false"]')
@@ -60,8 +61,10 @@ test.describe('Full workout flow', () => {
       await page.waitForTimeout(50)
     }
 
-    // The AMRAP stepper should be visible now with + and − buttons
-    // Default is 5 reps for week 1; increment to 8
+    await page.getByRole('button', {name:'Mark complete',exact:true}).first().click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByLabel('Actual reps')).toHaveValue('')
+    await page.getByLabel("Actual reps").fill("5")
     const plusBtn = page.getByRole('button', { name: '+', exact: true })
     await expect(plusBtn).toBeVisible()
     await plusBtn.click()
@@ -144,6 +147,7 @@ test.describe('Reorder the week', () => {
     await expect(page.getByText('Elapsed')).toBeVisible()
 
     // Complete every set (expanding auto-collapsed sections as needed).
+    await page.getByLabel("Actual reps").fill("5")
     while (true) {
       const collapsed = page.locator('button[aria-expanded="false"]')
       if ((await collapsed.count()) > 0) {
@@ -250,4 +254,45 @@ test('explicit skip saves an empty session', async ({ page }) => {
   await page.getByRole('button', { name: 'Finish Workout' }).click()
   await page.getByRole('button', { name: 'Skip session' }).click()
   await expect(page.getByRole('button', { name: 'Start Workout' })).toBeVisible()
+})
+
+test('phone result overrides survive reload and a unit change', async ({ page }) => {
+  await page.setViewportSize({width:375,height:812})
+  await loadFixtureOnce(page,'mid-cycle-bbb.json','/')
+  await page.evaluate(() => {
+    const key = 'my-workouts-storage'
+    const data = JSON.parse(localStorage.getItem(key)!)
+    data.state.profile.squatTM = 285
+    localStorage.setItem(key,JSON.stringify(data))
+  })
+  await page.reload()
+  const button = (name:string) => page.getByRole('button',{name,exact:true})
+  await button('Start Workout').click()
+  const row = button('Mark complete').nth(3).locator('..')
+  await row.getByText('185 lbs',{exact:true}).click()
+  await row.locator('input').fill('175')
+  await row.locator('input').blur()
+  await row.getByText('5 reps',{exact:true}).click()
+  await row.locator('input').fill('3')
+  await row.locator('input').blur()
+  await button('Mark complete').nth(3).click()
+  await button('Mark complete').first().click()
+  await page.evaluate(() => {
+    const key = 'my-workouts-storage'
+    const data = JSON.parse(localStorage.getItem(key)!)
+    data.state.profile.units = 'kg'
+    localStorage.setItem(key,JSON.stringify(data))
+  })
+  await page.reload()
+  await expect(page.getByText('Planned 185 lbs × 5',{exact:true})).toBeVisible()
+  await button('Finish Workout').click()
+  await button('Finish early').click()
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('my-workouts-storage')!).state)
+  const id = state.sessions.at(-1).id
+  const rows = state.setLogs.filter((l:{sessionId:string}) => l.sessionId === id)
+  expect(rows[3]).toMatchObject({weight:175,actualReps:3,plannedWeight:185,targetReps:5})
+  expect(rows[0].actualReps).toBe(rows[0].targetReps)
+  expect(rows[1].actualReps).toBeNull()
+  await page.evaluate(id => { location.hash = '/history/'+id },id)
+  await expect(page.getByText(/Planned 83.915 kg × 5/)).toBeVisible()
 })

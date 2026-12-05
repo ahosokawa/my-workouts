@@ -294,7 +294,7 @@ function CycleCompletionViewInner({ profile }: { profile: UserProfile }) {
                     )}
                     {result?.amrapDetails.map((d, i) => (
                       <div key={i} className="ml-7 text-[10px] text-[#8e8e93]">
-                        Week {d.week}: {displayRound(d.weight, units)} {units} x {d.actualReps} (min: {d.targetReps})
+                        Week {d.week}: {displayRound(d.weight, units)} {units} x {d.actualReps} (min: {d.plannedWeight != null && d.plannedWeight !== d.weight && `${displayRound(d.plannedWeight, units)} ${units} × `}{d.targetReps})
                         {' '}
                         <span className={d.metMinimum ? 'text-[var(--color-green)]' : 'text-[var(--color-red)]'}>
                           {d.metMinimum ? '✓' : '✗'}

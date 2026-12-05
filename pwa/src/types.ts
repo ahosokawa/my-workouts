@@ -275,6 +275,8 @@ export interface SetLog {
   setIndex: number
   weight: number
   targetReps: number
+  /** Pounds. Null means no load prescribed, absent means legacy. weight is the result when completed. */
+  plannedWeight?: number | null
   actualReps: number | null
   isAMRAP: boolean
   isCompleted: boolean
