@@ -30,6 +30,8 @@ test('additive selection, manual weight, RIR, warmups, partial save and history 
   const working = page.locator('input[placeholder="lbs"]').first()
   await working.fill('135')
   await page.locator('input[placeholder="reps"]').first().fill('8')
+  await page.getByRole('button',{name:'Mark complete',exact:true}).nth(3).click()
+  await expect(page.getByRole('alert')).toHaveText('Choose reps in reserve to complete this set.')
   await page.getByLabel('Bench Press set 1 RIR', {exact:true}).selectOption('2')
   await page.getByRole('button',{name:'Mark complete',exact:true}).nth(3).click()
   const warmups = page.getByRole('group',{name:'Bench Press warmups'})
@@ -65,6 +67,26 @@ test('additive selection, manual weight, RIR, warmups, partial save and history 
   await page.getByText('Week 1: Upper A — Chest').click()
   await expect(page.getByRole('heading',{name:'Week 1: Upper A — Chest'})).toBeVisible()
   await expect(page.getByText('8 reps · RIR 2')).toBeVisible()
+})
+
+test('RIR can be made optional mid-workout and stays optional after reload', async ({page}) => {
+  await activate(page)
+  await page.getByRole('button', {name:'Start Workout'}).click()
+  await page.getByRole('link', {name:/settings/i}).click()
+  const setting = page.getByRole('switch', {name:'Require reps in reserve'})
+  await expect(setting).toBeChecked()
+  await setting.click()
+  await page.reload()
+  await expect(setting).not.toBeChecked()
+  await page.getByRole('link', {name:/workout/i}).click()
+  await page.getByRole('button', {name:'Mark complete',exact:true}).nth(3).click()
+  await page.getByRole('button', {name:'Finish Workout'}).click()
+  await page.getByRole('button', {name:'Finish early',exact:true}).click()
+  const saved = await state(page)
+  const sessionId = saved.sessions.at(-1).id
+  expect(saved.setLogs.find((log: {sessionId:string, exerciseName:string, setIndex:number}) =>
+    log.sessionId === sessionId && log.exerciseName === 'Bench Press' && log.setIndex === 0
+  )).toMatchObject({isCompleted:true, rir:null})
 })
 
 test('optional OHP and face pulls are on by default, can be switched off, and bodyweight stores BW plus added once', async ({page}) => {

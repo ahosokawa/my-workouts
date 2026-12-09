@@ -27,6 +27,9 @@ import MainSetCard from '../components/MainSetCard'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { useElapsedTimer } from '../hooks/useElapsedTimer'
 
+const rirChoices = [0, 1, 2, 3]
+const missingRirMessage = 'Choose reps in reserve to complete this set.'
+
 export default function WorkoutView() {
   const profile = useStore((s) => s.profile)
   if (!profile) return null
@@ -57,7 +60,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
   const [showFinishAlert, setShowFinishAlert] = useState(false)
   const finishingRef = useRef(false)
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set())
-  // Optional RIR self-report for the hypertrophy top set. 0/1/2/3+ or null.
+  const requireRir = profile.requireRir !== false
   const topSetRir = aw.topSetRir ?? null
   // TM-retest day: user override for the suggested new training max (display units).
   const [editedTM, setEditedTM] = useState('')
@@ -399,6 +402,10 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
           setValidationMessage('Enter a valid weight and positive whole reps.')
           return
         }
+        if (isTopSetProgram && sets[index].isAMRAP && requireRir && !rirChoices.includes(topSetRir ?? -1)) {
+          setValidationMessage(missingRirMessage)
+          return
+        }
         setValidationMessage('')
         next.add(index)
         const allMainDone = next.size === sets.length
@@ -419,6 +426,10 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         const weight = Number(aw.accWeights[key])
         if (ex.weightType !== AccessoryWeightType.NoWeight && (!Number.isFinite(weight) || weight < 0 ||
           (isChestArms && weight === 0 && (ex.weightType !== AccessoryWeightType.Bodyweight || bwDisplay == null)))) { setValidationMessage('Enter a valid working weight before completing a set.'); return }
+        if (isChestArms && requireRir && !rirChoices.includes(aw.accRir?.[key] ?? -1)) {
+          setValidationMessage(missingRirMessage)
+          return
+        }
         setValidationMessage('')
       }
       const next = new Set(completedAccessory)
@@ -652,6 +663,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
     if (isDeload) advanceDeloadDay(activeDay)
     else advanceDay(activeDay)
     clearAW()
+    setValidationMessage('')
     setShowFinishAlert(false)
   }
 
@@ -834,14 +846,18 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
               {/* RIR picker — only on the hypertrophy top set, while active and not yet completed */}
               {isTopSetProgram && s.isAMRAP && aw.isActive && !completedMain.has(i) && (
                 <div className="ml-10 mb-3 mt-1" onClick={(e) => e.stopPropagation()}>
-                  <div className="text-xs text-[#8e8e93] mb-1.5">RIR (optional — reps left in the tank)</div>
-                  <div className="flex gap-1.5">
-                    {[0, 1, 2, 3].map((r) => {
+                  <div id="top-set-rir-label" className="text-xs text-[#8e8e93] mb-1.5">Reps in reserve ({requireRir ? 'required' : 'optional'})</div>
+                  <div role="group" aria-labelledby="top-set-rir-label" className="flex gap-1.5">
+                    {rirChoices.map((r) => {
                       const selected = topSetRir === r
                       return (
                         <button
                           key={r}
-                          onClick={() => updateAW({topSetRir: selected ? null : r})}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            updateAW({topSetRir: selected ? null : r})
+                            if (validationMessage === missingRirMessage) setValidationMessage('')
+                          }}
                           className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
                             selected ? 'bg-[var(--color-accent)] text-white' : 'bg-[#38383a] text-[#8e8e93]'
                           }`}
@@ -1068,11 +1084,15 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                     <p className="ml-10 text-sm text-[#aeaeb2]">Planned {aw.plannedAccWeights?.[key] && `${aw.plannedAccWeights[key]} ${units} × `}{aw.plannedAccReps[key]} reps{ex.repRangeMin != null && ` (${ex.repRangeMin}–${ex.repRangeMax})`}</p>}
                   {isChestArms && aw.isActive && (
                     <label className="ml-10 mt-2 flex items-center gap-2 text-xs text-[#8e8e93]">
-                      RIR (optional)
+                      RIR ({requireRir ? 'required' : 'optional'})
                       <select aria-label={`${ex.name} set ${si + 1} RIR`} value={aw.accRir?.[key] ?? ''}
-                        onChange={e => updateAW({accRir: {...aw.accRir, [key]: e.target.value === '' ? null : Number(e.target.value)}})}>
-                        <option value="">Unlogged</option>
-                        {[0,1,2,3].map(r => <option key={r} value={r}>{r === 3 ? '3+' : r}</option>)}
+                        required={requireRir}
+                        onChange={e => {
+                          updateAW({accRir: {...aw.accRir, [key]: e.target.value === '' ? null : Number(e.target.value)}})
+                          if (validationMessage === missingRirMessage) setValidationMessage('')
+                        }}>
+                        <option value="" disabled={requireRir && completed}>{requireRir && !completed ? 'Choose RIR' : 'Unlogged'}</option>
+                        {rirChoices.map(r => <option key={r} value={r}>{r === 3 ? '3+' : r}</option>)}
                       </select>
                     </label>
                   )}
