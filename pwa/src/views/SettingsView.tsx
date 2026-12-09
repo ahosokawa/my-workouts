@@ -106,6 +106,7 @@ export default function SettingsView() {
   if (!profile) return null
 
   const units = profile.units ?? 'lbs'
+  const requireRir = profile.requireRir !== false
   const isTopSetProgram = usesTopSetEngine(profile.programType ?? ProgramType.FiveThreeOne)
   const dayOrder = profile.dayOrder ?? DEFAULT_DAY_ORDER
   // Day order may only be changed at a cycle boundary (week 1 / day 1, no active
@@ -298,6 +299,22 @@ export default function SettingsView() {
             ))}
           </div>
         </div>
+      </Section>
+
+      <Section title="Workout logging">
+        <button
+          role="switch"
+          aria-checked={requireRir}
+          aria-describedby="rir-setting-help"
+          onClick={() => updateProfile({ requireRir: !requireRir })}
+          className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm"
+        >
+          Require reps in reserve
+          <span className={`w-11 h-6 rounded-full p-0.5 shrink-0 ${requireRir ? 'bg-[var(--color-green)]' : 'bg-[#38383a]'}`}>
+            <span className={`block bg-white rounded-full w-5 h-5 transition-transform ${requireRir ? 'translate-x-5' : ''}`} />
+          </span>
+        </button>
+        <p id="rir-setting-help" className="pb-2 text-xs text-[#8e8e93]">Choose a rating before checking off a set that tracks RIR.</p>
       </Section>
 
       {/* Program */}

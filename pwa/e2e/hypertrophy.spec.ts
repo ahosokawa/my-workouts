@@ -50,7 +50,7 @@ test.describe('Hypertrophy — Day 1 workout', () => {
     await expect(page.getByText('5-6 reps')).toBeVisible()
   })
 
-  test('RIR picker appears while the top set is incomplete', async ({ page }) => {
+  test('the top set requires RIR and accepts zero reps in reserve', async ({ page }) => {
     await loadFixture(page, 'hypertrophy-day-1.json')
     await page.goto('/')
 
@@ -64,15 +64,20 @@ test.describe('Hypertrophy — Day 1 workout', () => {
     }
 
     // RIR picker label + 4 options
-    await expect(page.getByText(/RIR \(optional/)).toBeVisible()
+    await expect(page.getByText(/Reps in reserve \(required\)/)).toBeVisible()
     await expect(page.getByRole('button', { name: '0', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '1', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '2', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '3+' })).toBeVisible()
 
-    // Selecting a value toggles its visual state — click 2 and confirm a second click clears.
-    await page.getByRole('button', { name: '2', exact: true }).click()
-    await page.getByRole('button', { name: '2', exact: true }).click()
+    await page.getByLabel('Actual reps').fill('6')
+    const complete = page.getByRole('button', { name: 'Mark complete', exact: true }).first()
+    await complete.click()
+    await expect(page.getByRole('alert')).toHaveText('Choose reps in reserve to complete this set.')
+    await page.getByRole('button', { name: '0', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await complete.click()
+    await expect(page.getByLabel('Actual reps')).toHaveCount(0)
   })
 
   test('top set weight defaults to the seeded hypertrophy top-set weight', async ({ page }) => {

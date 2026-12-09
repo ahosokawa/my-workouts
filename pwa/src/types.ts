@@ -193,6 +193,7 @@ export interface UserProfile {
   tmPercentage: 85 | 90
   sex: 'male' | 'female'
   units: Units
+  requireRir?: boolean  // Defaults to true for profiles created before this preference.
   isDeloading: boolean
   deloadType: DeloadType | null
   deloadDay: number  // 1-4 during deload — the day selected to train next
