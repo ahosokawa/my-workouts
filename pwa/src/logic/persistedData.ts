@@ -22,6 +22,7 @@ import type {
 import { MAIN_LIFTS, ProgramType as PT, isValidDayOrder } from '../types'
 import { getProgramAccessories, mainLiftForDay } from './programs'
 import { upgradeHypertrophyUpperB } from './chestArms'
+import { emptySetTiming, type SetTimingState } from './setTiming'
 
 // ============================================================
 // Active Workout State (survives tab switches)
@@ -75,6 +76,7 @@ export interface ActiveWorkout {
   accAdded: Record<string, string>
   mainWeights: Record<number, string>  // per-set weight overrides, keyed by set index
   mainReps: Record<number, string>     // per-set rep overrides, keyed by set index
+  setTiming: SetTimingState
   lastSetTime: number | null
   showRestTimer: boolean
 }
@@ -101,6 +103,7 @@ export const EMPTY_ACTIVE_WORKOUT: ActiveWorkout = {
   accAdded: {},
   mainWeights: {},
   mainReps: {},
+  setTiming: emptySetTiming(),
   lastSetTime: null,
   showRestTimer: false,
 }

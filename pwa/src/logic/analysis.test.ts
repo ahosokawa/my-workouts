@@ -98,9 +98,9 @@ describe('buildAnalysisFiles', () => {
 
   it('itemizes every set, main lift sets first, with CSV escaping', () => {
     const lines = buildAnalysisFiles(data(), NOW)[SET_LOG_FILENAME].trim().split('\n')
-    expect(lines[0]).toBe('date,session,exercise,main_lift,set,weight_lb,target_reps,actual_reps,set_type,rir,rep_range,completed,planned_weight_lb')
-    expect(lines[2]).toBe('2026-10-05,Squat,Squat,yes,3,240,5,8,amrap,,,yes,')
-    expect(lines[4]).toBe('2026-10-05,Squat,"Leg Press, ""machine""",no,2,,,,,,,no,')
+    expect(lines[0]).toBe('date,session,exercise,main_lift,set,weight_lb,target_reps,actual_reps,set_type,rir,rep_range,completed,planned_weight_lb,session_id,set_sequence,set_started_at,set_completed_at,actual_rest_before_sec,prescribed_rest_sec,prescribed_rest_min_sec,prescribed_rest_max_sec,rest_timer_target_sec,actual_set_duration_sec,rest_before_type,rest_before_set_sequence,rest_before_was_warmup,set_to_set_interval_sec')
+    expect(lines[2]).toBe('2026-10-05,Squat,Squat,yes,3,240,5,8,amrap,,,yes,,a,,,,,,,,,,,,,')
+    expect(lines[4]).toBe('2026-10-05,Squat,"Leg Press, ""machine""",no,2,,,,,,,no,,a,,,,,,,,,,,,,')
     expect(lines).toHaveLength(6)
   })
 
@@ -112,4 +112,35 @@ describe('buildAnalysisFiles', () => {
     expect(csvBlock(out, 'Sessions')[1]).toBe('2026-10-06,12:00,Accessories only,2,deload,fsl,60,0,0,,,,,0')
     expect(out).toContain('No profile yet')
   })
+})
+
+it('exports measured timing separately from legacy timestamps, with rest coverage and context', () => {
+  const input = data()
+  input.setLogs[0] = { ...input.setLogs[0], completedAt: at('2026-10-05', '18:30'),
+    isWarmup: true }
+  input.setLogs[1] = { ...input.setLogs[1], setSequence: 3,
+    setStartedAt: at('2026-10-05', '18:00'), setCompletedAt: '2026-10-06T01:00:30.000Z',
+    actualRestBeforeSec: 90, setToSetIntervalSec: 120, actualSetDurationSec: 30, restBeforeType: 'same_exercise',
+    restBeforeWasWarmup: false, restBeforeSetSequence: 2, restTimerTargetSec: 180,
+    prescribedRestMinSec: 120, prescribedRestMaxSec: 180 }
+  input.setLogs[4] = { ...input.setLogs[4], setToSetIntervalSec: 215, setSequence: 2,
+    setCompletedAt: at('2026-10-07', '12:00'), restBeforeType: 'same_exercise', restBeforeWasWarmup: false, restBeforeSetSequence: 1 }
+  const files = buildAnalysisFiles(input, NOW)
+  const [header, legacy, measured, , , automatic] = files[SET_LOG_FILENAME].split('\n')
+  const field = (row: string, name: string) => row.split(',')[header.split(',').indexOf(name)]
+  expect(field(legacy, 'set_completed_at')).toBe('')
+  expect(field(legacy, 'actual_rest_before_sec')).toBe('')
+  expect(field(legacy, 'set_to_set_interval_sec')).toBe('')
+  expect(field(automatic, 'set_to_set_interval_sec')).toBe('215')
+  expect(field(automatic, 'actual_rest_before_sec')).toBe('')
+  expect(field(measured, 'set_started_at')).toBe(input.setLogs[1].setStartedAt)
+  expect(field(measured, 'set_completed_at')).toBe(input.setLogs[1].setCompletedAt)
+  expect(field(measured, 'actual_rest_before_sec')).toBe('90')
+  expect(field(measured, 'set_to_set_interval_sec')).toBe('120')
+  expect(field(measured, 'actual_set_duration_sec')).toBe('30')
+  expect(field(measured, 'rest_timer_target_sec')).toBe('180')
+  expect(field(measured, 'prescribed_rest_sec')).toBe('')
+  expect(field(measured, 'prescribed_rest_min_sec')).toBe('120')
+  expect(field(measured, 'rest_before_type')).toBe('same_exercise')
+  expect(csvBlock(files[ANALYSIS_FILENAME], 'Rest timing summary')[1]).toBe('2026-10-05,4,1,2,1,1,90,0,,2,2,167.5,0,')
 })

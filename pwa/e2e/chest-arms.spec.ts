@@ -190,3 +190,41 @@ test('new program cycle completion offers a reduced week or next cycle without T
   expect(after.profile.benchTM).toBe(before.profile.benchTM)
   expect(after.profile.cycleNumber).toBe(before.profile.cycleNumber+1)
 })
+
+test('captures accessory warmup, working-set and exercise-transition timing', async ({ page }) => {
+  await activate(page)
+  const base = Date.parse('2026-12-20T20:00:00Z')
+  const at = (sec: number) => new Date(base + sec * 1000)
+  const time = (sec: number) => page.clock.setFixedTime(at(sec))
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await time(0)
+  await button('Start Workout').click()
+  const warmups = page.getByRole('group', { name: 'Bench Press warmups' })
+  await time(15)
+  await warmups.getByRole('button', { name: 'Mark complete', exact: true }).first().click()
+  const bench = page.getByLabel('Bench Press set 1 RIR', { exact: true }).locator('../..')
+  await time(135)
+  await button('Start next set').click()
+  await time(180)
+  await bench.getByLabel('Bench Press set 1 RIR').selectOption('2')
+  await bench.getByRole('button', { name: 'Mark complete', exact: true }).click()
+  const pullup = page.getByLabel('Pull-Ups set 1 RIR', { exact: true }).locator('../..')
+  await time(210)
+  // Skip the optional start; completion alone captures the exercise transition.
+  await time(240)
+  await pullup.getByLabel('Pull-Ups set 1 RIR').selectOption('2')
+  await pullup.getByRole('button', { name: 'Mark complete', exact: true }).click()
+  await button('Finish Workout').click()
+  await button('Finish early').click()
+  const saved = await state(page)
+  const logs = saved.setLogs.filter((l: { sessionId: string }) => l.sessionId === saved.sessions.at(-1).id)
+  expect(logs.find((l: {setSequence?: number}) => l.setSequence === 1)).toMatchObject({isWarmup: true,
+    setCompletedAt: at(15).toISOString()})
+  expect(logs.find((l: {setSequence?: number}) => l.setSequence === 2)).toMatchObject({
+    exerciseName: 'Bench Press', actualRestBeforeSec: 120, actualSetDurationSec: 45, setToSetIntervalSec: 165,
+    restBeforeType: 'same_exercise', restBeforeWasWarmup: true, prescribedRestMinSec: 120, prescribedRestMaxSec: 180, rir: 2 })
+  expect(logs.find((l: {setSequence?: number}) => l.setSequence === 3)).toMatchObject({
+    exerciseName: 'Pull-Ups', setToSetIntervalSec: 60,
+    restBeforeType: 'exercise_transition', restBeforeWasWarmup: false, prescribedRestSec: 120, rir: 2 })
+  expect(logs.find((l: {setSequence?: number}) => l.setSequence === 3).actualRestBeforeSec).toBeUndefined()
+})

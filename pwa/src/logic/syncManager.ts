@@ -80,18 +80,22 @@ export function startSyncManager(store: SyncableStore): ManagerHandle {
     schedule()
   })
 
-  // Retry on reconnect if the last attempt failed while offline.
+  // A session may have been saved just before the app was closed, before the
+  // debounced sync even attempted a request (and thus before lastError existed).
+  const needsCatchUp = () => {
+    const { cloudSync, sessions } = store.getState()
+    return cloudSync?.enabled && (cloudSync.lastError ||
+      sessions.some(s => !cloudSync.lastSyncAt || s.date > cloudSync.lastSyncAt))
+  }
   const onOnline = () => {
-    const { cloudSync } = store.getState()
-    if (cloudSync?.enabled && cloudSync.lastError) schedule()
+    if (needsCatchUp()) schedule()
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('online', onOnline)
   }
 
-  // If the previous session ended with a failed sync, catch up on startup.
-  const initial = store.getState().cloudSync
-  if (initial?.enabled && initial.lastError) schedule()
+  // Catch up on startup, including a save interrupted before the debounce.
+  if (needsCatchUp()) schedule()
 
   return {
     stop: () => {

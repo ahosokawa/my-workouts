@@ -6,7 +6,9 @@
 // version. v1 (never bumped historically) contained: profile, sessions,
 // setLogs, wilksEntries, customAccessories, customSupplemental,
 // savedExercises. v2 adds the program archives and rest-notify settings so a
-// backup→restore round-trip no longer loses them.
+// backup→restore round-trip no longer loses them. Optional measured timing
+// fields are serialized directly on each SetLog; old v1/v2 records lack them
+// and need no backfill or version bump.
 //
 // cloudSync is NEVER exported (it holds a GitHub PAT) and is dropped if a
 // backup somehow contains it. activeWorkout is intentionally not part of a

@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { syncOnce, type SyncableStore } from './syncManager'
+import { syncOnce, startSyncManager, type SyncableStore } from './syncManager'
+import { serializeBackup } from './backup'
+import { emptyPersistedData } from './persistedData'
+import type { SetLog, WorkoutSession } from '../types'
 import { ANALYSIS_FILENAME, BACKUP_FILENAME, SET_LOG_FILENAME } from './driveFiles'
 
 const URL = 'https://script.google.com/macros/s/abc/exec'
@@ -151,4 +154,38 @@ describe('syncOnce', () => {
       lastError: expect.stringMatching(/network/i),
     })
   })
+})
+
+it('automatically pushes measured timing in all three files after reopening an unsynced session', async () => {
+  vi.useFakeTimers()
+  const session: WorkoutSession = { id: 's', date: '2026-12-20T12:10:00.000Z',
+    liftRawValue: 1, week: 1, cycleNumber: 1, durationSeconds: 600 }
+  const log: SetLog = { id: 'l', sessionId: 's', exerciseName: 'Squat', setIndex: 1,
+    isMainLift: true, weight: 100, targetReps: 5, actualReps: 5, isAMRAP: false,
+    isCompleted: true, completedAt: session.date, setSequence: 2,
+    setStartedAt: '2026-12-20T12:02:00.000Z', setCompletedAt: '2026-12-20T12:02:30.000Z',
+    actualRestBeforeSec: 90, setToSetIntervalSec: 120, actualSetDurationSec: 30, restBeforeType: 'same_exercise',
+    restBeforeSetSequence: 1, restBeforeWasWarmup: false, prescribedRestSec: 120 }
+  const data = { ...emptyPersistedData(), sessions: [session], setLogs: [log] }
+  const { store } = makeStore({
+    sessions: data.sessions, setLogs: data.setLogs, exportData: () => serializeBackup(data),
+    cloudSync: { enabled: true, bridgeUrl: URL, secret: 'sec', lastSyncAt: '2026-12-19T12:00:00.000Z', lastError: null },
+  })
+  const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+  fetchMock.mockResolvedValueOnce(mockResponse({ body: { ok: true } }))
+  const manager = startSyncManager(store)
+  try {
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const files = JSON.parse(fetchMock.mock.calls[0][1].body).files
+    expect(JSON.parse(files[BACKUP_FILENAME]).setLogs).toEqual([log])
+    const [header, row] = files[SET_LOG_FILENAME].trim().split('\n')
+    expect(row.split(',')[header.split(',').indexOf('actual_rest_before_sec')]).toBe('90')
+    expect(row.split(',')[header.split(',').indexOf('set_to_set_interval_sec')]).toBe('120')
+    expect(files[ANALYSIS_FILENAME]).toContain('## Rest timing summary')
+    expect(files[ANALYSIS_FILENAME]).toContain('actual_rest_before_sec')
+  } finally {
+    manager.stop()
+    vi.useRealTimers()
+  }
 })
