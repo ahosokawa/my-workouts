@@ -26,6 +26,8 @@ import { requestNotificationPermission } from '../notifications'
 import MainSetCard from '../components/MainSetCard'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { useElapsedTimer } from '../hooks/useElapsedTimer'
+import { accessoryTimingKey, attachMeasuredTiming, cancelTimedSet, completeTimedSet, emptySetTiming,
+  mainTimingKey, prescribedRestFields, startTimedSet, undoTimedSet, warmupTimingKey } from '../logic/setTiming'
 
 const rirChoices = [0, 1, 2, 3]
 const missingRirMessage = 'Choose reps in reserve to complete this set.'
@@ -378,9 +380,42 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       accAdded: a,
       mainWeights: {},
       mainReps: {},
+      setTiming: emptySetTiming(),
       lastSetTime: null,
       showRestTimer: false,
     })
+  }
+
+  function startNextSet() {
+    const current = useStore.getState().activeWorkout
+    if (!current.isActive) return
+    const timing = startTimedSet(current.setTiming, Date.now())
+    if (timing !== current.setTiming) updateAW({ setTiming: timing, showRestTimer: false })
+  }
+
+  function cancelSetStart() {
+    const current = useStore.getState().activeWorkout
+    updateAW({ setTiming: cancelTimedSet(current.setTiming), showRestTimer: current.lastSetTime != null })
+    setValidationMessage('')
+  }
+
+  // Save the event and checkbox together in one persisted store update.
+  function completionTimingPatch(key: string, completed: boolean, hasMore: boolean) {
+    const state = useStore.getState()
+    const timing = state.activeWorkout.setTiming
+    if (!completed) {
+      const next = undoTimedSet(timing, key)
+      return { setTiming: next, ...(timing.anchorKey === key ? { lastSetTime: null, showRestTimer: false } : {}) }
+    }
+    // A workout resumed from the older End set workflow can already have a
+    // measurement. Confirm it without overwriting the recorded finish.
+    if (timing.completed[key]) return !hasMore && timing.anchorKey === key ? { showRestTimer: false } : {}
+    const now = Date.now()
+    return {
+      setTiming: completeTimedSet(timing, key, now, state.restNotifyEnabled ? state.restNotifyMinutes * 60 : undefined),
+      lastSetTime: now,
+      showRestTimer: hasMore,
+    }
   }
 
   function toggleSet(type: 'main', index: number): void
@@ -408,15 +443,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         }
         setValidationMessage('')
         next.add(index)
-        const allMainDone = next.size === sets.length
-        const allAccDone = completedAccessory.size === totalAccSets
-        if (!(allMainDone && allAccDone)) {
-          updateAW({ lastSetTime: Date.now(), showRestTimer: true })
-        } else {
-          updateAW({ showRestTimer: false })
-        }
       }
-      updateAW({ completedMain: Array.from(next) })
+      updateAW({ completedMain: Array.from(next), ...completionTimingPatch(mainTimingKey(index), next.has(index),
+        !(next.size === sets.length && completedAccessory.size === totalAccSets)) })
     } else {
       const key = id as string
       if (!completedAccessory.has(key)) {
@@ -437,15 +466,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         next.delete(key)
       } else {
         next.add(key)
-        const allAccDone = next.size === totalAccSets
-        const allMainDone = completedMain.size === sets.length
-        if (!(allMainDone && allAccDone)) {
-          updateAW({ lastSetTime: Date.now(), showRestTimer: true })
-        } else {
-          updateAW({ showRestTimer: false })
-        }
       }
-      updateAW({ completedAccessory: Array.from(next) })
+      updateAW({ completedAccessory: Array.from(next), ...completionTimingPatch(accessoryTimingKey(key), next.has(key),
+        !(next.size === totalAccSets && completedMain.size === sets.length)) })
     }
   }
 
@@ -516,7 +539,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
   }
 
   function plannedLogs() {
-    const logEntries: Parameters<typeof saveWorkout>[1] = []
+    type Log = Parameters<typeof saveWorkout>[1][number]
+    const rows: { key: string; log: Log }[] = []
+    const appendLog = (key: string, log: Log) => rows.push({ key, log })
 
     for (let i = 0; i < sets.length; i++) {
       const s = sets[i]
@@ -527,8 +552,9 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       const exerciseName = s.isSupplemental && suppOverride
         ? suppOverride.exercise.name
         : (lift ? liftDisplayName(lift) : 'Main Lift')
-      logEntries.push({
+      appendLog(mainTimingKey(i), {
         exerciseName,
+        isSupplemental: s.isSupplemental,
         isMainLift: true,
         ...(s.isWarmup ? { isWarmup: true } : {}),
         setIndex: i,
@@ -551,8 +577,10 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         const key = `${ex.name}-${i}`
         const completed = completedAccessory.has(key)
         const accW = Number(aw.accWeights[key] || '0') || 0
-        logEntries.push({
+        appendLog(accessoryTimingKey(key), {
           exerciseName: ex.name,
+          isSupplemental: false,
+          ...prescribedRestFields(ex.notes),
           isMainLift: false,
           setIndex: i,
           weight: toStorageLbs(accW, units),  // user entered in display units
@@ -579,14 +607,14 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
           const reps = Number(aw.accReps[key] ?? [5, 3, 2][i])
           const valid = Number.isFinite(weight) && weight >= 0 && Number.isInteger(reps) && reps > 0
           const completed = markedComplete && valid
-          logEntries.push({ exerciseId: ex.id, exerciseName: ex.name, isMainLift: false,
+          appendLog(warmupTimingKey(key), { exerciseId: ex.id, exerciseName: ex.name, isMainLift: false,
             isWarmup: true, setIndex: i - 3, weight: toStorageLbs(Number.isFinite(weight) && weight >= 0 ? weight : 0, units),
             plannedWeight: plannedAccessoryWeight(key), targetReps: [5,3,2][i], actualReps: completed ? reps : null,
             isAMRAP: false, isCompleted: completed, completedAt: completed ? new Date().toISOString() : null })
         }
       }
     }
-    return logEntries
+    return attachMeasuredTiming(aw.setTiming, rows)
   }
 
   function finishWorkoutInner() {
@@ -790,7 +818,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         </div>
       )}
 
-      {aw.isActive && <p className="text-sm text-[#aeaeb2]">Tap weight or reps to edit this set’s result. Change future plans in Settings.</p>}
+      {aw.isActive && <p className="text-sm text-[#aeaeb2]">Mark sets complete as usual to track set-to-set time. Tap Start next set on the rest timer only if you want to measure rest separately. Tap weight or reps to edit main-set results.</p>}
       {validationMessage && <p role="alert" className="sticky top-0 z-10 bg-black text-red-300">{validationMessage}</p>}
       {isChestArms && (
         <div className="bg-[#1c1c1e] rounded-xl p-4 text-sm space-y-2">
@@ -813,9 +841,11 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         </div>
       )}
       {/* Rest Timer - sticky inline bar */}
-      {aw.showRestTimer && aw.lastSetTime && (
-        <RestTimer lastSetTime={aw.lastSetTime} />
-      )}
+      {aw.setTiming.running ? (
+        <RestTimer lastSetTime={aw.setTiming.running.startedAt} isSetInProgress onCancel={cancelSetStart} />
+      ) : aw.showRestTimer && aw.lastSetTime != null ? (
+        <RestTimer lastSetTime={aw.lastSetTime} onStart={startNextSet} />
+      ) : null}
 
       {/* Warmups + Top Set (hypertrophy) or Warmups + 5/3/1 working sets */}
       {sets.length > 0 && (
@@ -1003,7 +1033,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
                     setValidationMessage('')
                     updateAW({warmups:completed ? (aw.warmups ?? []).filter(k => k !== `${ex.id}-${i}`) : [...(aw.warmups ?? []),`${ex.id}-${i}`],
                       accWeights:{...aw.accWeights,[key]:aw.accWeights[key] ?? String(weight)},
-                      lastSetTime:Date.now(),showRestTimer:!completed})
+                      ...completionTimingPatch(warmupTimingKey(key), !completed, true)})
                   }} />
               })}
             </div>}

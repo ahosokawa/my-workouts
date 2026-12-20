@@ -149,3 +149,28 @@ describe('deload week', () => {
     expect(st.activeWorkout.isActive).toBe(false)
   })
 })
+
+it('preserves measured timing on a result edit, but clears it and dependent rest on unmark', () => {
+  const date = '2026-12-20T12:00:00Z'
+  const base = { exerciseName: 'Squat', isMainLift: true, setIndex: 0, weight: 100,
+    targetReps: 5, actualReps: 5, isAMRAP: false, isCompleted: true, completedAt: date }
+  const first = { ...base, id: 'a', sessionId: 's', setSequence: 1,
+    setStartedAt: date, setCompletedAt: '2026-12-20T12:00:30Z', actualSetDurationSec: 30 }
+  const second = { ...base, id: 'b', sessionId: 's', setIndex: 1, setSequence: 2,
+    setStartedAt: '2026-12-20T12:02:30Z', setCompletedAt: '2026-12-20T12:03:00Z',
+    actualSetDurationSec: 30, restBeforeSetSequence: 1, restBeforeWasWarmup: false,
+    actualRestBeforeSec: 120, setToSetIntervalSec: 150, restBeforeType: 'same_exercise' as const }
+  useStore.setState({ sessions: [{ id: 's', date, liftRawValue: 1, week: 1, cycleNumber: 1, durationSeconds: 300 }],
+    setLogs: [first, second] })
+  expect(useStore.getState().correctSet(first, 105, 6, true)).toBe(true)
+  const edited = useStore.getState().setLogs[0]
+  expect(edited).toMatchObject({ setCompletedAt: first.setCompletedAt, actualSetDurationSec: 30 })
+  expect(useStore.getState().correctSet(edited, 105, 6, false)).toBe(true)
+  const [unmarked, dependent] = useStore.getState().setLogs
+  expect(unmarked.setCompletedAt).toBeUndefined()
+  expect(dependent.actualRestBeforeSec).toBeUndefined()
+  expect(dependent.setToSetIntervalSec).toBeUndefined()
+  expect(dependent.setCompletedAt).toBe(second.setCompletedAt)
+  expect(useStore.getState().correctSet(unmarked, 105, 6, true)).toBe(true)
+  expect(useStore.getState().setLogs[0].setStartedAt).toBeUndefined()
+})

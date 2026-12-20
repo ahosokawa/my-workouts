@@ -13,6 +13,7 @@ import { getProgram, getProgramAccessories, oneRepMaxes, seedProgram, usesTopSet
 import { EMPTY_ACTIVE_WORKOUT, emptyPersistedData, normalizePersistedData, pickPersistedData } from './logic/persistedData'
 import type { ActiveWorkout } from './logic/persistedData'
 import { serializeBackup, parseBackup } from './logic/backup'
+import { clearMeasuredTiming, clearRestBefore } from './logic/setTiming'
 
 // Re-exported so existing importers (views, tests) keep working after the
 // move to logic/persistedData.ts.
@@ -411,9 +412,12 @@ export const useStore = create<AppState>()(
         if (!session || !setLogs.includes(original) || !Number.isFinite(weight) ||
             weight < 0 || weight > 10000 || !Number.isSafeInteger(reps) || reps < 1 || reps > 10000) return false
 
-        const updated = { ...original, weight, actualReps: completed ? reps : null, isCompleted: completed,
+        const updated = { ...(completed && original.isCompleted ? original : clearMeasuredTiming(original)),
+          weight, actualReps: completed ? reps : null, isCompleted: completed,
           completedAt: completed ? original.completedAt ?? session.date : null }
-        const logs = setLogs.map(l => l === original ? updated : l)
+        const logs = setLogs.map(l => l === original ? updated :
+          !completed && original.setSequence != null && l.sessionId === original.sessionId &&
+            l.restBeforeSetSequence === original.setSequence ? clearRestBefore(l) : l)
         const working = logs.filter(l => l.sessionId === session.id && !l.isWarmup)
         const workingSetsCompleted = session.prescription?.filter(ex => !ex.optional).every(ex => {
           const rows = working.filter(l => l.exerciseId === ex.id)
