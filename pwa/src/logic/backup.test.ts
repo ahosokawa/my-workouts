@@ -154,3 +154,21 @@ describe('serializeBackup — v2 round-trip', () => {
     expect(parsed.restNotifyMinutes).toBe(5)
   })
 })
+
+it('round-trips measured fields without backfilling legacy records', () => {
+  const data = emptyPersistedData()
+  const legacy = { id: 'old', sessionId: 's', exerciseName: 'Squat', setIndex: 0,
+    isMainLift: true, weight: 200, targetReps: 5, actualReps: 5, isAMRAP: false,
+    isCompleted: true, completedAt: '2026-12-20T12:05:00Z' }
+  const measured = { ...legacy, id: 'new', setIndex: 1, setSequence: 2,
+    setStartedAt: '2026-12-20T12:02:00Z', setCompletedAt: '2026-12-20T12:02:30Z',
+    actualRestBeforeSec: 120, setToSetIntervalSec: 150, actualSetDurationSec: 30, restTimerTargetSec: 180,
+    restBeforeType: 'same_exercise' as const, restBeforeSetSequence: 1, restBeforeWasWarmup: true,
+    prescribedRestSec: 120 }
+  data.setLogs = [legacy, measured]
+  const restored = normalizePersistedData(parseBackup(serializeBackup(data)) as Record<string, unknown>)
+  expect(restored.setLogs).toEqual([legacy, measured])
+  const v1 = parseBackup(v1Backup({ setLogs: [legacy] }))
+  expect(v1.setLogs).toEqual([legacy])
+  expect(v1.setLogs?.[0].setCompletedAt).toBeUndefined()
+})

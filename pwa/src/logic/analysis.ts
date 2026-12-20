@@ -65,9 +65,10 @@ const isLift = (v: number): v is MainLift => (MAIN_LIFTS as readonly number[]).i
 
 function setType(l: SetLog): string {
   if (l.isWarmup) return 'warmup'
-  if (l.exerciseId && l.repRangeMin != null) return 'working'
-  if (!l.isAMRAP) return ''
-  return isTopSetLog(l) ? 'top_set' : 'amrap'
+  if (l.isAMRAP) return isTopSetLog(l) ? 'top_set' : 'amrap'
+  if (l.isSupplemental === true) return 'supplemental'
+  if (l.isSupplemental === false || (l.exerciseId && l.repRangeMin != null)) return 'working'
+  return ''
 }
 
 function repRange(l: SetLog): string {
@@ -190,7 +191,7 @@ export function buildAnalysisFiles(
         focus,
         l.exerciseName,
         l.isMainLift ? 'yes' : 'no',
-        l.isWarmup ? l.setIndex + 4 : l.setIndex + 1,
+        l.isWarmup && l.setIndex < 0 ? l.setIndex + 4 : l.setIndex + 1,
         l.isCompleted ? l.weight : undefined,
         l.plannedWeight !== undefined || l.isAMRAP ? l.targetReps : undefined,
         l.isCompleted ? l.actualReps ?? (l.isAMRAP ? null : l.targetReps) : undefined,
@@ -199,11 +200,28 @@ export function buildAnalysisFiles(
         repRange(l),
         l.isCompleted ? 'yes' : 'no',
         l.plannedWeight,
+        s.id,
+        l.isCompleted ? l.setSequence : undefined,
+        l.isCompleted ? l.setStartedAt : undefined,
+        l.isCompleted ? l.setCompletedAt : undefined,
+        l.isCompleted ? l.actualRestBeforeSec : undefined,
+        l.prescribedRestSec,
+        l.prescribedRestMinSec,
+        l.prescribedRestMaxSec,
+        l.isCompleted ? l.restTimerTargetSec : undefined,
+        l.isCompleted ? l.actualSetDurationSec : undefined,
+        l.isCompleted ? l.restBeforeType : undefined,
+        l.isCompleted ? l.restBeforeSetSequence : undefined,
+        l.isCompleted && l.restBeforeWasWarmup != null ? (l.restBeforeWasWarmup ? 'yes' : 'no') : undefined,
+        l.isCompleted ? l.setToSetIntervalSec : undefined,
       ])
     }
   }
   const setLog = csv(
-    ['date', 'session', 'exercise', 'main_lift', 'set', 'weight_lb', 'target_reps', 'actual_reps', 'set_type', 'rir', 'rep_range', 'completed', 'planned_weight_lb'],
+    ['date', 'session', 'exercise', 'main_lift', 'set', 'weight_lb', 'target_reps', 'actual_reps', 'set_type', 'rir', 'rep_range', 'completed', 'planned_weight_lb',
+      'session_id', 'set_sequence', 'set_started_at', 'set_completed_at', 'actual_rest_before_sec',
+      'prescribed_rest_sec', 'prescribed_rest_min_sec', 'prescribed_rest_max_sec', 'rest_timer_target_sec',
+      'actual_set_duration_sec', 'rest_before_type', 'rest_before_set_sequence', 'rest_before_was_warmup', 'set_to_set_interval_sec'],
     setRows,
   )
 
@@ -216,7 +234,12 @@ export function buildAnalysisFiles(
     '',
     '- All weights are in lb (the app stores lb even when it displays kg). Dates and times are local; weeks start Monday.',
     '- e1RM = Brzycki estimated 1-rep max: weight × 36 / (37 − reps).',
-    '- `set_type`: `amrap` = 5/3/1 as-many-reps-as-possible set; `top_set` = rep-range top set (hypertrophy / upper-lower programs). `rir` = reps in reserve (3 means 3+).',
+    '- `set_type`: `warmup`, `working`, `supplemental`, `amrap` = 5/3/1 as-many-reps-as-possible set, or `top_set` = rep-range top set. Blank on older sets without a known type. `rir` = reps in reserve (3 means 3+).',
+    '- Timing columns in the set log: `set_started_at` and `set_completed_at` are ISO UTC timestamps from optionally tapping Start next set on the rest timer and marking completion (including any time entering reps/RIR). They are not the legacy session-save timestamp. Sort by `session_id` and `set_sequence` for measured execution order, not planned set order.',
+    '- `set_to_set_interval_sec` is the elapsed time between consecutive logged completions. It is collected automatically with no extra taps and includes rest, the next set, and result entry. Use it as an approximate rest proxy, not as measured rest; do not subtract an assumed set duration.',
+    '- `actual_rest_before_sec` is elapsed whole seconds from the immediately preceding logged completion to this set’s explicit start. It excludes the next set and result entry (`actual_set_duration_sec`) but includes setup, interruptions, or time away from the app. It is blank for the first set, missing start/previous completion, canceled optional starts, skipped sets, and unmeasured historical records.',
+    '- For both interval types, `rest_before_type` distinguishes `same_exercise` from `exercise_transition`. `rest_before_set_sequence` identifies the predecessor; `rest_before_was_warmup` and this row’s `set_type` distinguish warmup-to-working, working-to-working, etc.',
+    '- `prescribed_rest_sec` (fixed) or `prescribed_rest_min_sec` / `prescribed_rest_max_sec` (range) are explicit working-set guidance from the saved prescription notes when available, not an actual measurement. `rest_timer_target_sec` is the separate notification threshold when the preceding set was completed, if enabled. Neither should substitute for actual rest. Avoid comparing transition/warmup rests with working-set guidance.',
     '- In Sessions, `week` is the program week (`deload` for deload/TM-test sessions); the top set is the AMRAP/top set if present, else the heaviest completed main-lift set. `volume_lb` = Σ weight × reps over completed sets.',
     `- Every set of every session: \`${SET_LOG_FILENAME}\` (same folder). Raw app backup: \`${BACKUP_FILENAME}\`.`,
     '',
@@ -262,6 +285,32 @@ export function buildAnalysisFiles(
 
   lines.push('## Weekly summary', '')
   lines.push(fence(csv(['week_start', 'sessions', 'sets_completed', 'volume_lb', 'minutes'], weeklyRows)), '')
+
+  lines.push('## Rest timing summary', '',
+    'Per week, coverage counts and means for actual rest and automatic completion-to-completion intervals, kept separate. Same-exercise working-to-working excludes warmups and transitions. Blank means no measured intervals; zero counts do not mean zero rest.', '')
+  const mean = (logs: SetLog[], field: 'actualRestBeforeSec' | 'setToSetIntervalSec') => logs.length
+    ? r1(logs.reduce((sum, l) => sum + l[field]!, 0) / logs.length) : null
+  lines.push(fence(csv(
+    ['week_start', 'completed_sets', 'measured_starts', 'measured_completions', 'measured_rest_intervals',
+      'same_exercise_working_intervals', 'mean_same_exercise_working_rest_sec',
+      'exercise_transition_intervals', 'mean_exercise_transition_sec',
+      'set_to_set_intervals', 'set_to_set_same_exercise_working_intervals', 'mean_same_exercise_working_set_to_set_sec',
+      'set_to_set_exercise_transition_intervals', 'mean_exercise_transition_set_to_set_sec'],
+    [...weeks.entries()].map(([start, ss]) => {
+      const done = ss.flatMap(s => logsBySession.get(s.id) ?? []).filter(l => l.isCompleted)
+      const measured = done.filter(l => l.actualRestBeforeSec != null)
+      const same = measured.filter(l => l.restBeforeType === 'same_exercise' && !l.isWarmup && l.restBeforeWasWarmup === false)
+      const transitions = measured.filter(l => l.restBeforeType === 'exercise_transition')
+      const setToSet = done.filter(l => l.setToSetIntervalSec != null)
+      const sameSetToSet = setToSet.filter(l => l.restBeforeType === 'same_exercise' && !l.isWarmup && l.restBeforeWasWarmup === false)
+      const transitionSetToSet = setToSet.filter(l => l.restBeforeType === 'exercise_transition')
+      return [start, done.length, done.filter(l => l.setStartedAt != null).length,
+        done.filter(l => l.setCompletedAt != null).length, measured.length, same.length, mean(same, 'actualRestBeforeSec'),
+        transitions.length, mean(transitions, 'actualRestBeforeSec'),
+        setToSet.length, sameSetToSet.length, mean(sameSetToSet, 'setToSetIntervalSec'),
+        transitionSetToSet.length, mean(transitionSetToSet, 'setToSetIntervalSec')]
+    }),
+  )), '')
 
   lines.push('## Exercise progression', '', 'One row per exercise ever trained. `last_top_set` = heaviest completed set in the most recent session.', '')
   lines.push(

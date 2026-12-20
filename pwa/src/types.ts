@@ -281,7 +281,25 @@ export interface SetLog {
   actualReps: number | null
   isAMRAP: boolean
   isCompleted: boolean
-  completedAt: string | null  // ISO date
+  completedAt: string | null  // legacy session-oriented timestamp (for existing history/progression)
+  /** Measured ISO timestamps from workout interactions; absent on historical or unmeasured sets. */
+  setStartedAt?: string
+  setCompletedAt?: string
+  setSequence?: number
+  actualSetDurationSec?: number
+  actualRestBeforeSec?: number
+  /** Elapsed time between two logged completions, including the later set and logging; not pure rest. */
+  setToSetIntervalSec?: number
+  restBeforeType?: 'same_exercise' | 'exercise_transition'
+  restBeforeSetSequence?: number
+  restBeforeWasWarmup?: boolean
+  /** Exercise working-set guidance (fixed or range), not the notification threshold. */
+  prescribedRestSec?: number
+  prescribedRestMinSec?: number
+  prescribedRestMaxSec?: number
+  /** Rest reminder threshold at the preceding completion, if enabled. */
+  restTimerTargetSec?: number
+  isSupplemental?: boolean
   /** Reps-in-reserve self-report. 0/1/2/3 where 3 means "3 or more". Top sets and Chest & Arms working sets. */
   rir?: number | null
   /** Prescribed rep-range snapshot for top sets or straight working sets. Absent on 5/3/1 AMRAP and older logs. */
