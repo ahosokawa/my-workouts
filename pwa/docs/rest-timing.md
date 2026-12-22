@@ -1,13 +1,13 @@
-# Measured rest and set timing
+# Workout and set timing
 
 ## Workout workflow
 
-- Mark each set complete as usual after entering reps and RIR. The app automatically records the elapsed time since the previous logged completion. No new tap is required.
-- Optionally tap **Start next set** in the sticky rest timer immediately before lifting. The rest clock stops, and the next set's regular completion checkmark records both measured rest and elapsed set/result-entry time. The start follows whichever exercise or set you actually complete next, not the planned order.
-- **Cancel timing** returns to the normal rest clock and discards only the optional start; automatic completion-to-completion timing still works. Unchecking a completed set discards its timing and dependent intervals; redoing the set records a new event.
-- The first set's completion establishes the baseline. Without an explicit start, actual rest and set duration are left blank, but the automatic interval is recorded for each subsequent set with a valid preceding completion. There is no separate End set button.
+- Start the workout, then mark each set complete as usual. Each checkmark records a timestamp and resets the rest clock while sets remain.
+- The first completion sets the baseline. Each subsequent interval includes rest, setup, lifting, and result entry. Use it to compare pacing across similar sets. Exact rest and lifting time cannot be separated from checkmarks alone.
+- Unchecking a set discards its timing and dependent intervals. Checking it again records a new completion.
+- Finishing the workout saves total elapsed time as `durationSeconds` in the backup and rounded `duration_min` in the Sessions table.
 
-The active workout persists timings, sequence numbers and timer state in localStorage. Elapsed seconds come from wall-clock differences, not timer ticks, and include pauses, setup, and time spent away from the app. No automatic filtering of unusually long rests is performed. The timestamps are user-tap measurements, not sensor measurements: delayed taps and clock changes can affect them. Negative intervals are not exported.
+The app saves active workout timing on the device. Elapsed time includes interruptions and time away from the app. Delayed taps and clock changes can affect intervals. The app omits negative intervals and keeps long ones. When resuming a workout from an older version, the app preserves completed measurements and discards any unfinished manual start.
 
 ## Synchronized exports
 
@@ -17,11 +17,11 @@ The existing sync manager writes all three files after a workout is saved. In-pr
 | --- | --- | --- |
 | session_id | sessionId | Session identity |
 | set_sequence | setSequence | Order of measured finishes within the session, independent of planned order |
-| set_started_at | setStartedAt | ISO UTC optional Start next set tap |
+| set_started_at | setStartedAt | Historical manual start in UTC |
 | set_completed_at | setCompletedAt | ISO UTC completion checkmark |
-| set_to_set_interval_sec | setToSetIntervalSec | Whole seconds between consecutive logged completions, including rest, the next set, and result entry; an approximate rest proxy, not actual rest |
-| actual_rest_before_sec | actualRestBeforeSec | Whole seconds from prior measured completion to explicit start |
-| actual_set_duration_sec | actualSetDurationSec | Whole seconds from optional start to completion checkmark, including result entry |
+| set_to_set_interval_sec | setToSetIntervalSec | Whole seconds between consecutive logged completions, including rest, setup, the next set, and result entry |
+| actual_rest_before_sec | actualRestBeforeSec | Historical seconds from previous completion to manual start |
+| actual_set_duration_sec | actualSetDurationSec | Historical seconds from manual start to checkmark, including result entry |
 | rest_before_type | restBeforeType | same_exercise or exercise_transition |
 | rest_before_set_sequence | restBeforeSetSequence | Predecessor sequence within the same session |
 | rest_before_was_warmup | restBeforeWasWarmup | Whether the predecessor was a warmup |

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SetLog } from '../types'
-import { attachMeasuredTiming, cancelTimedSet, completeTimedSet, emptySetTiming, prescribedRestFields,
-  startTimedSet, undoTimedSet } from './setTiming'
+import { attachMeasuredTiming, completeTimedSet, emptySetTiming, prescribedRestFields,
+  undoTimedSet } from './setTiming'
 import { normalizePersistedData } from './persistedData'
 
 const base = Date.parse('2026-12-20T12:00:00Z')
@@ -13,47 +13,37 @@ const row = (key: string, exerciseName = 'Squat', isWarmup = false, isCompleted 
 })
 
 describe('set timing', () => {
-  it('uses measured execution order, not plan order, and separates rest and set time', () => {
-    let state = startTimedSet(emptySetTiming(), at(0))
-    state = completeTimedSet(state, 'w', at(20), 180)
-    state = startTimedSet(state, at(110))
-    state = completeTimedSet(state, 'b', at(145), 180)
-    state = startTimedSet(state, at(265))
-    state = completeTimedSet(state, 'a', at(300), 180)
-    state = startTimedSet(state, at(340))
-    state = completeTimedSet(state, 'c', at(370), 180)
-    const [a, skipped, b, w, c] = attachMeasuredTiming(state, [
-      row('a'), row('skipped', 'Squat', false, false), row('b'), row('w', 'Squat', true), row('c', 'Row'),
-    ])
-    expect(w).toMatchObject({ setSequence: 1, actualSetDurationSec: 20, setStartedAt: new Date(at(0)).toISOString() })
-    expect(w.actualRestBeforeSec).toBeUndefined()
-    expect(b).toMatchObject({ setSequence: 2, actualRestBeforeSec: 90, setToSetIntervalSec: 125, actualSetDurationSec: 35,
-      restBeforeType: 'same_exercise', restBeforeWasWarmup: true, restBeforeSetSequence: 1, restTimerTargetSec: 180 })
-    expect(a).toMatchObject({ setSequence: 3, actualRestBeforeSec: 120, restBeforeWasWarmup: false })
-    expect(c).toMatchObject({ setSequence: 4, actualRestBeforeSec: 40, restBeforeType: 'exercise_transition' })
-    expect(skipped.setCompletedAt).toBeUndefined()
-    expect(skipped.setToSetIntervalSec).toBeUndefined()
-    expect(w.setToSetIntervalSec).toBeUndefined()
+  it('resumes a legacy workout with completed measurements intact and the rest clock running', () => {
+    const original = {
+      isActive: true, lastSetTime: at(145), showRestTimer: false,
+      setTiming: {
+        completed: {
+          a: { completedAt: at(20), sequence: 1 },
+          b: { startedAt: at(110), completedAt: at(145), sequence: 2, previousSequence: 1, reminderSec: 120 },
+        },
+        anchorKey: 'b', nextSequence: 3, running: { startedAt: at(205), previousSequence: 2 },
+      },
+    }
+    const resumed = normalizePersistedData({ activeWorkout: original }).activeWorkout
+    expect(resumed.showRestTimer).toBe(true)
+    expect(resumed.lastSetTime).toBe(at(145))
+    expect(resumed.setTiming).not.toHaveProperty('running')
+    expect(original.setTiming.running.startedAt).toBe(at(205))
+    const done = completeTimedSet(resumed.setTiming, 'c', at(345))
+    const [, b, c] = attachMeasuredTiming(done, [row('a'), row('b'), row('c')])
+    expect(b).toMatchObject({ setStartedAt: new Date(at(110)).toISOString(),
+      actualRestBeforeSec: 90, setToSetIntervalSec: 125, actualSetDurationSec: 35 })
+    expect(c).toMatchObject({ setSequence: 3, setToSetIntervalSec: 200, restTimerTargetSec: 120 })
+    expect(c.setStartedAt).toBeUndefined()
+    expect(c.actualRestBeforeSec).toBeUndefined()
+    expect(c.actualSetDurationSec).toBeUndefined()
   })
 
-  it('survives serialization, background time and a second reload during the set', () => {
-    const original = completeTimedSet(emptySetTiming(), 'a', at(5), 120)
-    const afterRestReload = normalizePersistedData({ activeWorkout: {
-      isActive: true, setTiming: JSON.parse(JSON.stringify(original)),
-    } }).activeWorkout.setTiming
-    const running = startTimedSet(afterRestReload, at(305))
-    const afterStartReload = JSON.parse(JSON.stringify(running))
-    const done = completeTimedSet(afterStartReload, 'b', at(345))
-    const [a, b] = attachMeasuredTiming(done, [row('a'), row('b')])
-    expect(a.setStartedAt).toBeUndefined()
-    expect(a.setCompletedAt).toBe(new Date(at(5)).toISOString())
-    expect(b).toMatchObject({ setToSetIntervalSec: 340, actualRestBeforeSec: 300, actualSetDurationSec: 40, restTimerTargetSec: 120 })
-  })
-
-  it('does not synthesize timing for legacy in-flight or skipped starts', () => {
+  it('does not synthesize timing for legacy or skipped sets', () => {
     const state = normalizePersistedData({ activeWorkout: { isActive: true, lastSetTime: at(0), completedMain: [0] } }).activeWorkout.setTiming
-    const next = completeTimedSet(startTimedSet(state, at(90)), 'b', at(100))
-    const [a, b] = attachMeasuredTiming(next, [row('a'), row('b')])
+    const next = completeTimedSet(state, 'b', at(100))
+    const [a, b, skipped] = attachMeasuredTiming(next, [row('a'), row('b'), row('skipped', 'Squat', false, false)])
+    expect(skipped.setCompletedAt).toBeUndefined()
     expect(a.setCompletedAt).toBeUndefined()
     expect(b.actualRestBeforeSec).toBeUndefined()
     expect(b.setToSetIntervalSec).toBeUndefined()
@@ -62,7 +52,7 @@ describe('set timing', () => {
 
   it('drops rest linked to undone, re-completed or unsaved predecessors', () => {
     let state = completeTimedSet(emptySetTiming(), 'a', at(0))
-    state = completeTimedSet(startTimedSet(state, at(90)), 'b', at(110))
+    state = completeTimedSet(state, 'b', at(110))
     const [, bBefore] = attachMeasuredTiming(state, [row('a', 'Squat', false, false), row('b')])
     expect(bBefore.actualRestBeforeSec).toBeUndefined()
     expect(bBefore.setToSetIntervalSec).toBeUndefined()
@@ -72,41 +62,24 @@ describe('set timing', () => {
     expect(a.setSequence).toBe(3)
     expect(b.actualRestBeforeSec).toBeUndefined()
     expect(b.setToSetIntervalSec).toBeUndefined()
-    expect(b.actualSetDurationSec).toBe(20)
+    expect(b.setCompletedAt).toBe(new Date(at(110)).toISOString())
   })
 
-  it('cancels an optional start without losing automatic interval timing; permits new measurements afterward', () => {
-    let state = completeTimedSet(emptySetTiming(), 'a', at(0))
-    state = startTimedSet(state, at(60))
-    expect(startTimedSet(state, at(70))).toBe(state)
-    state = cancelTimedSet(state)
-    state = completeTimedSet(state, 'c', at(150))
-    state = completeTimedSet(startTimedSet(state, at(210)), 'd', at(230))
-    const [, b, c, d] = attachMeasuredTiming(state, [row('a'), row('b', 'Squat', false, false), row('c'), row('d')])
-    expect(b.setStartedAt).toBeUndefined()
-    expect(c.actualRestBeforeSec).toBeUndefined()
-    expect(c.setToSetIntervalSec).toBe(150)
-    expect(c.restBeforeType).toBe('same_exercise')
-    expect(d.actualRestBeforeSec).toBe(60)
-  })
-
-  it('keeps completion timestamp idempotent and measures zero rest', () => {
-    const ended = completeTimedSet(startTimedSet(emptySetTiming(), at(0)), 'a', at(15))
+  it('keeps completion timestamps idempotent and records zero-length intervals', () => {
+    const ended = completeTimedSet(emptySetTiming(), 'a', at(15))
     expect(completeTimedSet(ended, 'a', at(60))).toBe(ended)
-    const state = completeTimedSet(startTimedSet(ended, at(15)), 'b', at(40))
+    const state = completeTimedSet(ended, 'b', at(15))
     const [a, b] = attachMeasuredTiming(state, [row('a'), row('b')])
-    expect(a.actualSetDurationSec).toBe(15)
-    expect(b.actualRestBeforeSec).toBe(0)
-    expect(b.setToSetIntervalSec).toBe(25)
+    expect(a.setCompletedAt).toBe(new Date(at(15)).toISOString())
+    expect(b.setToSetIntervalSec).toBe(0)
+    expect(b.actualRestBeforeSec).toBeUndefined()
   })
 
   it('does not infer a negative interval when the device clock moves backward', () => {
     const previous = completeTimedSet(emptySetTiming(), 'a', at(90))
-    const state = completeTimedSet(startTimedSet(previous, at(50)), 'b', at(60))
+    const state = completeTimedSet(previous, 'b', at(60))
     const [, b] = attachMeasuredTiming(state, [row('a'), row('b')])
-    expect(b.actualRestBeforeSec).toBeUndefined()
-    const backwards = completeTimedSet(startTimedSet(previous, at(120)), 'c', at(100))
-    expect(attachMeasuredTiming(backwards, [row('c')])[0].actualSetDurationSec).toBeUndefined()
+    expect(b.setToSetIntervalSec).toBeUndefined()
   })
 
   it('collects completion intervals with zero start taps across reordering and reloads', () => {
@@ -123,16 +96,6 @@ describe('set timing', () => {
     expect(c.actualRestBeforeSec).toBeUndefined()
     expect(c.setStartedAt).toBeUndefined()
     expect(b.actualSetDurationSec).toBeUndefined()
-  })
-
-  it('does not misattribute a legacy keyed start to a different row', () => {
-    let state = completeTimedSet(emptySetTiming(), 'a', at(10))
-    state = { ...state, running: { key: 'b', startedAt: at(110), previousSequence: 1 } }
-    state = completeTimedSet(state, 'c', at(145))
-    const [, c] = attachMeasuredTiming(state, [row('a'), row('c')])
-    expect(c.setToSetIntervalSec).toBe(135)
-    expect(c.actualRestBeforeSec).toBeUndefined()
-    expect(c.setStartedAt).toBeUndefined()
   })
 
   it('keeps fixed and ranged prescriptions separate from timer reminders', () => {

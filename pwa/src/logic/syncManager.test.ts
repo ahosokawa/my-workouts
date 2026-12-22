@@ -166,7 +166,12 @@ it('automatically pushes measured timing in all three files after reopening an u
     setStartedAt: '2026-12-20T12:02:00.000Z', setCompletedAt: '2026-12-20T12:02:30.000Z',
     actualRestBeforeSec: 90, setToSetIntervalSec: 120, actualSetDurationSec: 30, restBeforeType: 'same_exercise',
     restBeforeSetSequence: 1, restBeforeWasWarmup: false, prescribedRestSec: 120 }
-  const data = { ...emptyPersistedData(), sessions: [session], setLogs: [log] }
+  const automatic: SetLog = { id: 'l2', sessionId: 's', exerciseName: 'Squat', setIndex: 2,
+    isMainLift: true, weight: 100, targetReps: 5, actualReps: 5, isAMRAP: false,
+    isCompleted: true, completedAt: session.date, setSequence: 3,
+    setCompletedAt: '2026-12-20T12:05:00.000Z', setToSetIntervalSec: 150, restBeforeType: 'same_exercise',
+    restBeforeSetSequence: 2, restBeforeWasWarmup: false }
+  const data = { ...emptyPersistedData(), sessions: [session], setLogs: [log, automatic] }
   const { store } = makeStore({
     sessions: data.sessions, setLogs: data.setLogs, exportData: () => serializeBackup(data),
     cloudSync: { enabled: true, bridgeUrl: URL, secret: 'sec', lastSyncAt: '2026-12-19T12:00:00.000Z', lastError: null },
@@ -178,8 +183,13 @@ it('automatically pushes measured timing in all three files after reopening an u
     await vi.advanceTimersByTimeAsync(3000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const files = JSON.parse(fetchMock.mock.calls[0][1].body).files
-    expect(JSON.parse(files[BACKUP_FILENAME]).setLogs).toEqual([log])
-    const [header, row] = files[SET_LOG_FILENAME].trim().split('\n')
+    const backup = JSON.parse(files[BACKUP_FILENAME])
+    expect(backup.sessions[0].durationSeconds).toBe(600)
+    expect(backup.setLogs).toEqual([log, automatic])
+    const [header, row, next] = files[SET_LOG_FILENAME].trim().split('\n')
+    expect(next.split(',')[header.split(',').indexOf('set_completed_at')]).toBe(automatic.setCompletedAt)
+    expect(next.split(',')[header.split(',').indexOf('set_to_set_interval_sec')]).toBe('150')
+    expect(next.split(',')[header.split(',').indexOf('actual_rest_before_sec')]).toBe('')
     expect(row.split(',')[header.split(',').indexOf('actual_rest_before_sec')]).toBe('90')
     expect(row.split(',')[header.split(',').indexOf('set_to_set_interval_sec')]).toBe('120')
     expect(files[ANALYSIS_FILENAME]).toContain('## Rest timing summary')

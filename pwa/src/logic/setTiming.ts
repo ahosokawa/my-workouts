@@ -5,15 +5,11 @@ export const mainTimingKey = (index: number) => `main:${index}`
 export const accessoryTimingKey = (key: string) => `accessory:${key}`
 export const warmupTimingKey = (key: string) => `warmup:${key}`
 
-interface StartedSet {
-  key?: string // legacy in-progress row-specific timing; new starts bind to the next completion
-  startedAt: number
+interface CompletedSet {
+  /** Only present on sets already timed before manual starts were removed. */
+  startedAt?: number
   previousSequence?: number
   restTimerTargetSec?: number
-}
-
-interface CompletedSet extends Omit<StartedSet, 'key' | 'startedAt'> {
-  startedAt?: number
   completedAt: number
   sequence: number
   reminderSec?: number
@@ -21,48 +17,25 @@ interface CompletedSet extends Omit<StartedSet, 'key' | 'startedAt'> {
 
 export interface SetTimingState {
   completed: Record<string, CompletedSet>
-  running: StartedSet | null
   anchorKey: string | null
   nextSequence: number
 }
 
 export function emptySetTiming(): SetTimingState {
-  return { completed: {}, running: null, anchorKey: null, nextSequence: 1 }
-}
-
-export function startTimedSet(state: SetTimingState, now: number): SetTimingState {
-  if (state.running) return state
-  const previous = state.anchorKey ? state.completed[state.anchorKey] : undefined
-  return { ...state, running: {
-    startedAt: now,
-    ...(previous && previous.completedAt <= now ? {
-      previousSequence: previous.sequence, restTimerTargetSec: previous.reminderSec,
-    } : {}),
-  } }
+  return { completed: {}, anchorKey: null, nextSequence: 1 }
 }
 
 export function completeTimedSet(state: SetTimingState, key: string, now: number, reminderSec?: number): SetTimingState {
   if (state.completed[key]) return state
   const previous = state.anchorKey ? state.completed[state.anchorKey] : undefined
-  // New optional starts belong to whichever set is marked complete next.
-  // Honor a legacy row-specific start only for its original row.
-  const running = state.running && (state.running.key == null || state.running.key === key)
-    && state.running.startedAt <= now ? state.running : undefined
   const completed: CompletedSet = {
     completedAt: now, sequence: state.nextSequence, reminderSec,
     ...(previous && previous.completedAt <= now ? {
       previousSequence: previous.sequence, restTimerTargetSec: previous.reminderSec,
     } : {}),
-    ...(running ? { startedAt: running.startedAt } : {}),
   }
-  return { completed: { ...state.completed, [key]: completed }, running: null,
+  return { completed: { ...state.completed, [key]: completed },
     anchorKey: key, nextSequence: state.nextSequence + 1 }
-}
-
-/** Cancel only the optional start measurement. The completion-to-completion
- * interval remains valid as elapsed time, even if it includes an abandoned attempt. */
-export function cancelTimedSet(state: SetTimingState): SetTimingState {
-  return { ...state, running: null }
 }
 
 export function undoTimedSet(state: SetTimingState, key: string): SetTimingState {

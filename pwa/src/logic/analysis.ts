@@ -235,9 +235,10 @@ export function buildAnalysisFiles(
     '- All weights are in lb (the app stores lb even when it displays kg). Dates and times are local; weeks start Monday.',
     '- e1RM = Brzycki estimated 1-rep max: weight × 36 / (37 − reps).',
     '- `set_type`: `warmup`, `working`, `supplemental`, `amrap` = 5/3/1 as-many-reps-as-possible set, or `top_set` = rep-range top set. Blank on older sets without a known type. `rir` = reps in reserve (3 means 3+).',
-    '- Timing columns in the set log: `set_started_at` and `set_completed_at` are ISO UTC timestamps from optionally tapping Start next set on the rest timer and marking completion (including any time entering reps/RIR). They are not the legacy session-save timestamp. Sort by `session_id` and `set_sequence` for measured execution order, not planned set order.',
-    '- `set_to_set_interval_sec` is the elapsed time between consecutive logged completions. It is collected automatically with no extra taps and includes rest, the next set, and result entry. Use it as an approximate rest proxy, not as measured rest; do not subtract an assumed set duration.',
-    '- `actual_rest_before_sec` is elapsed whole seconds from the immediately preceding logged completion to this set’s explicit start. It excludes the next set and result entry (`actual_set_duration_sec`) but includes setup, interruptions, or time away from the app. It is blank for the first set, missing start/previous completion, canceled optional starts, skipped sets, and unmeasured historical records.',
+    '- In Sessions, `duration_min` is the elapsed time from starting to finishing the workout, rounded to minutes. The backup stores `durationSeconds`.',
+    '- Each checkmark records `set_completed_at` in UTC. Sort the set log by `session_id` and `set_sequence` for completion order.',
+    '- `set_to_set_interval_sec` counts seconds between consecutive checkmarks, including rest, setup, lifting and result entry. Compare similar working sets for pacing trends. Exact rest cannot be inferred from these intervals.',
+    '- Only older sets with a manual start can have `set_started_at` (UTC), `actual_rest_before_sec` (previous checkmark to start) or `actual_set_duration_sec` (start to checkmark, including result entry). Keep these measurements separate from automatic intervals. Blank means unknown.',
     '- For both interval types, `rest_before_type` distinguishes `same_exercise` from `exercise_transition`. `rest_before_set_sequence` identifies the predecessor; `rest_before_was_warmup` and this row’s `set_type` distinguish warmup-to-working, working-to-working, etc.',
     '- `prescribed_rest_sec` (fixed) or `prescribed_rest_min_sec` / `prescribed_rest_max_sec` (range) are explicit working-set guidance from the saved prescription notes when available, not an actual measurement. `rest_timer_target_sec` is the separate notification threshold when the preceding set was completed, if enabled. Neither should substitute for actual rest. Avoid comparing transition/warmup rests with working-set guidance.',
     '- In Sessions, `week` is the program week (`deload` for deload/TM-test sessions); the top set is the AMRAP/top set if present, else the heaviest completed main-lift set. `volume_lb` = Σ weight × reps over completed sets.',
@@ -287,7 +288,7 @@ export function buildAnalysisFiles(
   lines.push(fence(csv(['week_start', 'sessions', 'sets_completed', 'volume_lb', 'minutes'], weeklyRows)), '')
 
   lines.push('## Rest timing summary', '',
-    'Per week, coverage counts and means for actual rest and automatic completion-to-completion intervals, kept separate. Same-exercise working-to-working excludes warmups and transitions. Blank means no measured intervals; zero counts do not mean zero rest.', '')
+    'Use the set_to_set columns for current pacing trends. Same-exercise working intervals exclude warmups and transitions. The separate rest measurements come from older sets with manual starts. A zero count means no intervals qualified for that category. A blank average means there was nothing to average.', '')
   const mean = (logs: SetLog[], field: 'actualRestBeforeSec' | 'setToSetIntervalSec') => logs.length
     ? r1(logs.reduce((sum, l) => sum + l[field]!, 0) / logs.length) : null
   lines.push(fence(csv(

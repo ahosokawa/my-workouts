@@ -26,8 +26,8 @@ import { requestNotificationPermission } from '../notifications'
 import MainSetCard from '../components/MainSetCard'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { useElapsedTimer } from '../hooks/useElapsedTimer'
-import { accessoryTimingKey, attachMeasuredTiming, cancelTimedSet, completeTimedSet, emptySetTiming,
-  mainTimingKey, prescribedRestFields, startTimedSet, undoTimedSet, warmupTimingKey } from '../logic/setTiming'
+import { accessoryTimingKey, attachMeasuredTiming, completeTimedSet, emptySetTiming,
+  mainTimingKey, prescribedRestFields, undoTimedSet, warmupTimingKey } from '../logic/setTiming'
 
 const rirChoices = [0, 1, 2, 3]
 const missingRirMessage = 'Choose reps in reserve to complete this set.'
@@ -384,19 +384,6 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
       lastSetTime: null,
       showRestTimer: false,
     })
-  }
-
-  function startNextSet() {
-    const current = useStore.getState().activeWorkout
-    if (!current.isActive) return
-    const timing = startTimedSet(current.setTiming, Date.now())
-    if (timing !== current.setTiming) updateAW({ setTiming: timing, showRestTimer: false })
-  }
-
-  function cancelSetStart() {
-    const current = useStore.getState().activeWorkout
-    updateAW({ setTiming: cancelTimedSet(current.setTiming), showRestTimer: current.lastSetTime != null })
-    setValidationMessage('')
   }
 
   // Save the event and checkbox together in one persisted store update.
@@ -818,7 +805,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         </div>
       )}
 
-      {aw.isActive && <p className="text-sm text-[#aeaeb2]">Mark sets complete as usual to track set-to-set time. Tap Start next set on the rest timer only if you want to measure rest separately. Tap weight or reps to edit main-set results.</p>}
+      {aw.isActive && <p className="text-sm text-[#aeaeb2]">Tap weight or reps to edit main-set results.</p>}
       {validationMessage && <p role="alert" className="sticky top-0 z-10 bg-black text-red-300">{validationMessage}</p>}
       {isChestArms && (
         <div className="bg-[#1c1c1e] rounded-xl p-4 text-sm space-y-2">
@@ -841,11 +828,7 @@ function WorkoutViewInner({ profile }: { profile: UserProfile }) {
         </div>
       )}
       {/* Rest Timer - sticky inline bar */}
-      {aw.setTiming.running ? (
-        <RestTimer lastSetTime={aw.setTiming.running.startedAt} isSetInProgress onCancel={cancelSetStart} />
-      ) : aw.showRestTimer && aw.lastSetTime != null ? (
-        <RestTimer lastSetTime={aw.lastSetTime} onStart={startNextSet} />
-      ) : null}
+      {aw.showRestTimer && aw.lastSetTime != null && <RestTimer lastSetTime={aw.lastSetTime} />}
 
       {/* Warmups + Top Set (hypertrophy) or Warmups + 5/3/1 working sets */}
       {sets.length > 0 && (

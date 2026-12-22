@@ -183,6 +183,17 @@ export function normalizePersistedData(raw: Record<string, unknown>): PersistedD
   // Ensure activeWorkout always has every expected field (handles old persisted shapes)
   state.activeWorkout = { ...EMPTY_ACTIVE_WORKOUT, ...state.activeWorkout }
 
+  // Older versions hid the rest clock during a manually started set. Resume
+  // from the last completion without attaching a stale start to a future set.
+  const workout = state.activeWorkout
+  if (!workout.setTiming || typeof workout.setTiming !== 'object') {
+    workout.setTiming = emptySetTiming()
+  } else if ('running' in workout.setTiming) {
+    const { completed, anchorKey, nextSequence, running } = workout.setTiming
+    workout.setTiming = { completed, anchorKey, nextSequence }
+    if (running && workout.isActive && workout.lastSetTime != null) workout.showRestTimer = true
+  }
+
   // Core collections must be arrays even if the source blob was mangled
   if (!Array.isArray(state.sessions)) state.sessions = []
   if (!Array.isArray(state.setLogs)) state.setLogs = []

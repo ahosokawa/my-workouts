@@ -203,14 +203,10 @@ test('captures accessory warmup, working-set and exercise-transition timing', as
   await time(15)
   await warmups.getByRole('button', { name: 'Mark complete', exact: true }).first().click()
   const bench = page.getByLabel('Bench Press set 1 RIR', { exact: true }).locator('../..')
-  await time(135)
-  await button('Start next set').click()
   await time(180)
   await bench.getByLabel('Bench Press set 1 RIR').selectOption('2')
   await bench.getByRole('button', { name: 'Mark complete', exact: true }).click()
   const pullup = page.getByLabel('Pull-Ups set 1 RIR', { exact: true }).locator('../..')
-  await time(210)
-  // Skip the optional start; completion alone captures the exercise transition.
   await time(240)
   await pullup.getByLabel('Pull-Ups set 1 RIR').selectOption('2')
   await pullup.getByRole('button', { name: 'Mark complete', exact: true }).click()
@@ -221,7 +217,7 @@ test('captures accessory warmup, working-set and exercise-transition timing', as
   expect(logs.find((l: {setSequence?: number}) => l.setSequence === 1)).toMatchObject({isWarmup: true,
     setCompletedAt: at(15).toISOString()})
   expect(logs.find((l: {setSequence?: number}) => l.setSequence === 2)).toMatchObject({
-    exerciseName: 'Bench Press', actualRestBeforeSec: 120, actualSetDurationSec: 45, setToSetIntervalSec: 165,
+    exerciseName: 'Bench Press', setToSetIntervalSec: 165,
     restBeforeType: 'same_exercise', restBeforeWasWarmup: true, prescribedRestMinSec: 120, prescribedRestMaxSec: 180, rir: 2 })
   expect(logs.find((l: {setSequence?: number}) => l.setSequence === 3)).toMatchObject({
     exerciseName: 'Pull-Ups', setToSetIntervalSec: 60,
